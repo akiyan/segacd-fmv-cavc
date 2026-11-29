@@ -433,6 +433,8 @@ $(MOVIEPLAY_CUE): $(MOVIEPLAY_ISO)
 # scanlines through VSRAM; INGAME_SUBBUS_LOAD=N (with it) also holds the Sub
 # bus for about N Main cycles per VBlank. Both get their own disc names.
 INGAME_MAIN_BASE ?= 0x00FF9000
+# The link fails if the Main module's image plus state would end above this.
+INGAME_MAIN_END ?= 0x01000000
 # INGAME_HOST_LOAD=N gives the test host a music-driver stand-in: a horizontal
 # interrupt that the movie keeps, busy for N lines from line 8 of every frame
 # and then holding the Sub bus for about 400 cycles.
@@ -476,9 +478,10 @@ $(INGAME_SUB): $(INGAME_BUILD_DIR)/movieplay_sp_ingame.s $(INGAME_CONSTANTS) $(B
 	$(LD) -nostdlib -T $(CFG_DIR)/ingame_sp.ld -o $(INGAME_BUILD_DIR)/movieplay_sp_ingame.elf $(INGAME_BUILD_DIR)/movieplay_sp_ingame.o
 	$(OBJCOPY) -O binary $(INGAME_BUILD_DIR)/movieplay_sp_ingame.elf $@
 
-$(INGAME_MAIN): $(BOOT_DIR)/ingame_ip.s $(INGAME_CONSTANTS) $(MOVIEPLAY_STREAM_DIR)/paltab.bin $(MOVIEPLAY_STREAM_DIR)/palidx.bin $(CFG_DIR)/ingame_ip.ld
+# Always relinked: INGAME_MAIN_BASE/END are not file dependencies.
+$(INGAME_MAIN): $(BOOT_DIR)/ingame_ip.s $(INGAME_CONSTANTS) $(MOVIEPLAY_STREAM_DIR)/paltab.bin $(MOVIEPLAY_STREAM_DIR)/palidx.bin $(CFG_DIR)/ingame_ip.ld movieplay-force
 	$(AS) $(ASFLAGS) $(INGAME_MAIN_FLAGS) -I$(INGAME_BUILD_DIR) -I$(MOVIEPLAY_STREAM_DIR) -I$(BOOT_DIR) $< -o $(INGAME_BUILD_DIR)/ingame_ip.o
-	$(LD) -nostdlib --defsym INGAME_MAIN_BASE=$(INGAME_MAIN_BASE) -T $(CFG_DIR)/ingame_ip.ld -o $(INGAME_BUILD_DIR)/ingame_ip.elf $(INGAME_BUILD_DIR)/ingame_ip.o
+	$(LD) -nostdlib --defsym INGAME_MAIN_BASE=$(INGAME_MAIN_BASE) --defsym INGAME_MAIN_END=$(INGAME_MAIN_END) -T $(CFG_DIR)/ingame_ip.ld -o $(INGAME_BUILD_DIR)/ingame_ip.elf $(INGAME_BUILD_DIR)/ingame_ip.o
 	$(OBJCOPY) -O binary -j .text $(INGAME_BUILD_DIR)/ingame_ip.elf $@
 
 $(INGAME_BUILD_DIR)/host_load.bin: $(INGAME_HOST_LOAD_TRACE) harness/ingame_player/load_table.py | movieplay-setup
