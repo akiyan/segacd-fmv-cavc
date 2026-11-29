@@ -1930,7 +1930,11 @@ def write_stream(
     features = FEATURE_COLD_RUNS | FEATURE_DICBUF_INDEXED_RUNS
     if av_config.uses_vblank_cadence(FPS):
         features |= FEATURE_VBLANK_CADENCE
-    if supply_plan.enabled:
+    # An in-game stream always carries PSUP, even with empty WordBufs: its
+    # Word-RAM map comes from the cold cap and the exact O_LOADS peaks, and
+    # the in-game player plays the pattern-supply path only.
+    supply_header = supply_plan.enabled or not RESOURCE_BUDGET.is_default
+    if supply_header:
         features |= FEATURE_PATTERN_SUPPLY
     if any(struct.unpack_from(">H", block, 4)[0] & shadow_updates.LIST_TAG
            for block in blocks):
@@ -1971,7 +1975,7 @@ def write_stream(
             RESOURCE_BUDGET.word_ram_bank_kib,
             RESOURCE_BUDGET.apply_kib,
         )
-    if supply_plan.enabled:
+    if supply_header:
         player_constants.PATTERN_SUPPLY_STRUCT.pack_into(
             header, player_constants.PATTERN_SUPPLY_OFFSET,
             player_constants.PATTERN_SUPPLY_MAGIC,

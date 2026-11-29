@@ -1,0 +1,43 @@
+schema_version = 5
+
+# Machi movie 008 (Amamiya Keima, route B) for in-game playback in the Mega CD
+# port at the native 15 fps, in a centred 288x200 window with a lower cold cap,
+# so the player leaves the game's music interrupt more Main time. The source
+# is a silent Duck TrueMotion 1 AVI; the encoder carries a silent audio track
+# for it.
+[source]
+path = "assets/machi_008.avi"
+fps = "15"
+duration = "9.266667"
+# The Saturn's 320-dot mode uses the same 6.7 MHz dot clock as H40, so its
+# pixels already have the 32:35 aspect; the AVI only carries a 1:1 default.
+sar = "32:35"
+
+[video]
+width = 288
+height = 200
+fit = "pad"
+master_denoise = false
+
+[output]
+directory = "tmpfs/machi_k1_008_ingame_H40_288x200/sim"
+reuse = false
+emit_decisions = true
+
+[encoder]
+# Below the 320 patterns of one CD-1x frame at 15 fps: fewer pattern loads
+# per frame keep the player's VBlank work and Main time down. The
+# 900-cell (36x25) window leaves the 1,279-tile pool more free slots.
+cold_cap = 240
+
+[palette]
+algorithm = "mosaic-gm"
+
+[resources]
+# The in-game player's share of the 256 KiB PRG-RAM loan after its Sub
+# module, ADPCM tables, decode buffer, pending WordBuf sectors and APPLY.
+prg_ring_kib = 218
+vram_pool_tiles = 1279
+dic_patterns = 0
+word_ram_bank_kib = 40
+apply_kib = 16
