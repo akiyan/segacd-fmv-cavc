@@ -245,7 +245,9 @@ player signature does not cover it; the player constants generator reads it.
 
 `tools/player_constants.py` refuses a header with RSRC for the standalone
 player and requires it with `--ingame`, which derives the in-game maps
-(PLAYER.md, In-game player) from it.
+(PLAYER.md, In-game player) from it. An in-game stream always carries PSUP
+and feature bit 3, even when neither WordBuf holds a pattern, because its
+Word-RAM map comes from PSUP's cold cap and exact O_LOADS peaks.
 
 ## Player-embedded palette tables
 
@@ -875,7 +877,9 @@ player constants generatorが読みます。
 
 `tools/player_constants.py`はstandalone player向けにはRSRCを持つheaderを拒否し、
 `--ingame`ではそれを必須とし、そこからin-game map（PLAYER.md、In-game player）を
-導きます。
+導きます。in-game streamは、どちらのWordBufにもpatternがなくても常にPSUPと
+feature bit 3を持ちます。Word-RAM mapをPSUPのcold capと正確なO_LOADS peakから
+求めるためです。
 
 ## Player内蔵palette table
 

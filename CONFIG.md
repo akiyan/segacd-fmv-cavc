@@ -163,6 +163,7 @@ fit the in-game player; the module links check that. The outputs are:
 | Make variable | Default | Effect |
 |---|---|---|
 | `INGAME_MAIN_BASE` | `0x00FF9000` | Main-RAM link base of the Main module; the host loads the image there. |
+| `INGAME_MAIN_END` | `0x01000000` | The link fails if the Main module's image plus state would end above this (for example a game's stack bottom). |
 | `INGAME_PROFILE` | 0 | 1 builds the diagnostic Main module that reports Main's idle scanlines (`harness/ingame_player`). The disc is `out/PROFILE_ingame_profile.iso`. |
 | `INGAME_SUBBUS_LOAD` | 0 | With `INGAME_PROFILE=1`, N holds the Sub bus for about N Main cycles in every VBlank, as a music driver reading PRG-RAM would; the disc name gains `_subbusN`. |
 | `INGAME_HOST_LOAD` | 0 | N gives the test host a music-driver stand-in that the movie keeps running: a horizontal interrupt busy for N lines from line 8 of every frame, then holding the Sub bus for about 400 cycles; the disc name gains `_loadN`. |
@@ -875,6 +876,7 @@ moduleと、それを読み込んで呼ぶ代役のhost gameを起動する単�
 | Make変数 | Default | 効果 |
 |---|---|---|
 | `INGAME_MAIN_BASE` | `0x00FF9000` | Main moduleのMain-RAM link base。hostはimageをそこへ読み込む。 |
+| `INGAME_MAIN_END` | `0x01000000` | Main moduleのimageと状態がこれを超えて終わるならlinkが失敗する（たとえばgameのstackの底）。 |
 | `INGAME_PROFILE` | 0 | 1でMainのidle scanlineを報告する診断用Main moduleをbuildする（`harness/ingame_player`）。discは`out/PROFILE_ingame_profile.iso`。 |
 | `INGAME_SUBBUS_LOAD` | 0 | `INGAME_PROFILE=1`と併用し、N で毎VBlank約N Main cycleのあいだSub busを保持する（PRG-RAMを読むmusic driverの代わり）。disc名に`_subbusN`が付く。 |
 | `INGAME_HOST_LOAD` | 0 | Nでtest hostに、movie中も動き続けるmusic driverの代わりを持たせる: 毎frameのline 8からN line忙しく、続けて約400 cycle Sub busを保持するhorizontal interrupt。disc名に`_loadN`が付く。 |
