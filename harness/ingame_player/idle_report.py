@@ -21,17 +21,20 @@ import sys
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "harness/blastem"))
 from event_stream import iter_events
+from player_constants import parse_header_sector
 
-HOST_REG10 = (0x5F, 0x07)    # boot/ingame_host_ip.s (plain or with HOST_LOAD_LINES)
+HOST_REG10 = (0x5F, 0x07, 0x23)  # boot/ingame_host_ip.s: plain, HOST_LOAD_LINES, HOST_LOAD_TRACE
 LOG_ADDRESS = 0x40           # boot/ingame_ip.s, IDLE_PROFILE
 
 
-def plays(trace, nt):
+def plays(trace, nt, first_cell=0):
     """Yield (intervals, publications) per play: intervals[i] = (blank, active)
-    idle lines of interval i, publications = interval index of each one."""
-    first_entry = nt + 1     # BlastEm logs each VRAM word low byte first
+    idle lines of interval i, publications = interval index of each one.
+    first_cell is the name-table entry index of the movie's top-left cell."""
+    first_entry = nt + 2 * first_cell + 1   # BlastEm logs the low byte first
     movie_reg4 = nt >> 13
     host = False
     play = None
@@ -117,9 +120,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("trace", type=Path, help="BlastEm BLSTEL VDP event log")
     parser.add_argument("--nt", type=lambda v: int(v, 0), default=0xC000)
+    parser.add_argument("--header", type=Path,
+                        help="the stream's HEADER.DAT, for a window smaller than 40x28")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
-    report = [summarize(play, 0) for play in plays(args.trace, args.nt)
+    first_cell = 0
+    if args.header:
+        constants = parse_header_sector(args.header.read_bytes()[:2048], ingame=True)
+        first_cell = constants.row0 * 64 + constants.col0
+    report = [summarize(play, 0) for play in plays(args.trace, args.nt, first_cell)
               if len(play["published"]) >= 3]
     text = json.dumps(report, indent=1)
     if args.json:

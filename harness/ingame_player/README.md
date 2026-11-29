@@ -46,7 +46,11 @@ with `DEBUG=1 INGAME_GAP_DIAG=1` as well, the log's last words carry the Sub's
 most recent CD sequence gap (expected and received sector, slot and sector in
 the slot) instead of its pump statistics.
 
+`load_table.py` turns a measured music-interrupt trace (a TSV with one
+`lines` row per VBlank) into the test host's load table; `make ingame-disc
+INGAME_HOST_LOAD_TRACE=FILE.tsv` calls it.
+
 Both tools find the plays by the test host's horizontal-interrupt line
-setting (register 10) and the movie's plane-B write. `idle_report.py` also
-assumes the full 40x28 aperture: the first name-table entry marks a
-publication.
+setting (register 10) and the movie's plane-B write. A publication is the
+write of the movie's top-left name-table entry; give `idle_report.py` the
+stream's `--header` for a window smaller than 40x28.

@@ -40,8 +40,9 @@ LINE_CYCLES = 3420
 VBLANK_LINES = 262 - 224
 FONT_TILE = 1400            # boot/ingame_host_ip.s
 # boot/ingame_host_ip.s: H-int line counter, every 96 lines, or 7 when the
-# host carries the music-driver load (HOST_LOAD_LINES).
-HOST_REG10 = (0x5F, 0x07)
+# host carries the music-driver load (HOST_LOAD_LINES), or 35 for a replayed
+# trace (HOST_LOAD_TRACE).
+HOST_REG10 = (0x5F, 0x07, 0x23)
 
 
 def expected_pictures(profile_path, frames):

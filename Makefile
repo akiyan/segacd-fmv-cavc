@@ -438,11 +438,15 @@ INGAME_MAIN_BASE ?= 0x00FF9000
 # and then holding the Sub bus for about 400 cycles.
 INGAME_PROFILE ?= 0
 INGAME_SUBBUS_LOAD ?= 0
+# INGAME_HOST_LOAD_TRACE=FILE.tsv instead replays a measured music interrupt:
+# one `lines` row per VBlank, busy from line 36.
 INGAME_HOST_LOAD ?= 0
-INGAME_VARIANT := $(if $(filter 1,$(INGAME_PROFILE)),_profile$(if $(filter-out 0,$(INGAME_SUBBUS_LOAD)),_subbus$(INGAME_SUBBUS_LOAD)))$(if $(filter-out 0,$(INGAME_HOST_LOAD)),_load$(INGAME_HOST_LOAD))
-INGAME_HOST_FLAGS := $(if $(filter-out 0,$(INGAME_HOST_LOAD)),--defsym HOST_LOAD_LINES=$(INGAME_HOST_LOAD))
+INGAME_HOST_LOAD_TRACE ?=
+INGAME_VARIANT := $(if $(filter 1,$(INGAME_PROFILE)),_profile$(if $(filter-out 0,$(INGAME_SUBBUS_LOAD)),_subbus$(INGAME_SUBBUS_LOAD)))$(if $(filter-out 0,$(INGAME_HOST_LOAD)),_load$(INGAME_HOST_LOAD))$(if $(INGAME_HOST_LOAD_TRACE),_trace)
+INGAME_HOST_FLAGS := $(if $(filter-out 0,$(INGAME_HOST_LOAD)),--defsym HOST_LOAD_LINES=$(INGAME_HOST_LOAD))$(if $(INGAME_HOST_LOAD_TRACE), --defsym HOST_LOAD_TRACE=1)
 INGAME_MAIN_FLAGS := $(if $(filter 1,$(INGAME_PROFILE)),--defsym IDLE_PROFILE=1 $(if $(filter-out 0,$(INGAME_SUBBUS_LOAD)),--defsym SUBBUS_LOAD=$(INGAME_SUBBUS_LOAD)))
 INGAME_BUILD_DIR := $(MOVIEPLAY_TMP_DIR)/ingame$(INGAME_VARIANT)
+INGAME_HOST_TABLE := $(if $(INGAME_HOST_LOAD_TRACE),$(INGAME_BUILD_DIR)/host_load.bin)
 INGAME_DISC := $(MOVIEPLAY_TMP_DIR)/ingame_disc$(INGAME_VARIANT)
 INGAME_ISO := $(OUT_DIR)/$(CONFIG_STEM)$(REGION_SUFFIX)_ingame$(INGAME_VARIANT).iso
 INGAME_CUE := $(OUT_DIR)/$(CONFIG_STEM)$(REGION_SUFFIX)_ingame$(INGAME_VARIANT).cue
@@ -477,7 +481,11 @@ $(INGAME_MAIN): $(BOOT_DIR)/ingame_ip.s $(INGAME_CONSTANTS) $(MOVIEPLAY_STREAM_D
 	$(LD) -nostdlib --defsym INGAME_MAIN_BASE=$(INGAME_MAIN_BASE) -T $(CFG_DIR)/ingame_ip.ld -o $(INGAME_BUILD_DIR)/ingame_ip.elf $(INGAME_BUILD_DIR)/ingame_ip.o
 	$(OBJCOPY) -O binary -j .text $(INGAME_BUILD_DIR)/ingame_ip.elf $@
 
-$(INGAME_BUILD_DIR)/ingame_host_ip.bin: $(BOOT_DIR)/ingame_host_ip.s $(INGAME_MAIN) $(MOVIEPLAY_SECURITY) $(MOVIEPLAY_REGION_INC) $(MOVIEPLAY_DEBUG_FONT) $(BOOT_DIR)/sub_boot.inc $(CFG_DIR)/ingame_host_ip.ld
+$(INGAME_BUILD_DIR)/host_load.bin: $(INGAME_HOST_LOAD_TRACE) harness/ingame_player/load_table.py | movieplay-setup
+	@mkdir -p $(INGAME_BUILD_DIR)
+	$(PYTHON) harness/ingame_player/load_table.py $< --output $@
+
+$(INGAME_BUILD_DIR)/ingame_host_ip.bin: $(BOOT_DIR)/ingame_host_ip.s $(INGAME_MAIN) $(INGAME_HOST_TABLE) $(MOVIEPLAY_SECURITY) $(MOVIEPLAY_REGION_INC) $(MOVIEPLAY_DEBUG_FONT) $(BOOT_DIR)/sub_boot.inc $(CFG_DIR)/ingame_host_ip.ld
 	$(AS) $(ASFLAGS) $(INGAME_HOST_FLAGS) -I$(INGAME_BUILD_DIR) -I$(MOVIEPLAY_BUILD_DIR) -I$(BOOT_DIR) $< -o $(INGAME_BUILD_DIR)/ingame_host_ip.o
 	$(LD) $(LDFLAGS) --defsym INGAME_MAIN_BASE=$(INGAME_MAIN_BASE) -T $(CFG_DIR)/ingame_host_ip.ld -o $@ $(INGAME_BUILD_DIR)/ingame_host_ip.o
 

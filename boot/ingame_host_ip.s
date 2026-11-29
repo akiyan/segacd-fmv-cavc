@@ -21,7 +21,10 @@
  * Built with HOST_LOAD_LINES=N, the horizontal interrupt instead stands in
  * for a music driver that keeps running during the movie: once per frame it
  * starts at line 8, busy-waits until N lines later, then holds the Sub bus
- * and reads PRG-RAM for about 400 cycles. The movie is asked to keep it
+ * and reads PRG-RAM for about 400 cycles. Built with HOST_LOAD_TRACE, it
+ * starts at line 36 and takes its line count per frame from host_load.bin
+ * (one byte per VBlank, a measured music interrupt), restarting the table
+ * when each play starts. The movie is asked to keep it
  * (flag bit 1). Row 4 then shows, for the play: load runs, runs that ended
  * in the vertical blank, runs that took over two lines longer than asked
  * (preempted), the latest end line, and the largest extra lines.
@@ -43,8 +46,15 @@
 .equ VDP_CTRL, 0x00C00004
 .equ VDP_HV,   0x00C00008
 .equ GA_SUB_CTRL, 0x00A12001
+.ifdef HOST_LOAD_TRACE
+.equ HOST_LOAD, 1
+.equ HINT_LINE, 35			/* first interrupt after line 35: work from line 36 */
+.endif
 .ifdef HOST_LOAD_LINES
+.equ HOST_LOAD, 1
 .equ HINT_LINE, 7			/* first interrupt after line 7: work from line 8 */
+.endif
+.ifdef HOST_LOAD
 .equ LOAD_BUS_WORDS, 16			/* about 400 cycles of PRG-RAM reads */
 .equ MOVIE_FLAGS, 3			/* restore registers, keep this interrupt */
 .else
@@ -98,8 +108,8 @@ ip_entry:
 	move.w	#0x8D00|(HSCROLL>>10), (a6)
 	move.w	#0x8F02, (a6)
 	move.w	#0x9001, (a6)			/* 64x32 */
-.ifdef HOST_LOAD_LINES
-	move.w	#0x8A00|HINT_LINE, (a6)		/* first interrupt of the frame at line 8 */
+.ifdef HOST_LOAD
+	move.w	#0x8A00|HINT_LINE, (a6)		/* the frame's first interrupt at the work line */
 .else
 	move.w	#0x8A5F, (a6)			/* horizontal interrupt every 96 lines */
 .endif
@@ -162,15 +172,16 @@ play_again:
 	movea.l	8(a0), a1
 	movea.l	20(a1), a1			/* entry */
 	lea	movie_params, a0
-.ifdef HOST_LOAD_LINES
+.ifdef HOST_LOAD
 	lea	load_stats, a2
 	clr.l	(a2)+
 	clr.l	(a2)+
 	clr.w	(a2)+
+	clr.w	load_index
 	move.w	#1, load_counting
 .endif
 	jsr	(a1)
-.ifdef HOST_LOAD_LINES
+.ifdef HOST_LOAD
 	clr.w	load_counting
 .endif
 3:
@@ -380,7 +391,7 @@ result_screen:
 	lea	sub_status, a0
 	moveq	#6-1, d3
 	bsr	put_row
-.ifdef HOST_LOAD_LINES
+.ifdef HOST_LOAD
 	move.l	#PLANE_A+(4*64+1)*2, d0
 	lea	load_stats, a0
 	moveq	#5-1, d3
@@ -411,11 +422,11 @@ host_vint:
 	addq.w	#1, frame_count
 	rte
 host_hint:
-.ifndef HOST_LOAD_LINES
+.ifndef HOST_LOAD
 	addq.w	#1, hint_count
 	rte
 .else
-	movem.l	d0-d2/a0, -(sp)
+	movem.l	d0-d3/a0, -(sp)
 	addq.w	#1, hint_count
 	moveq	#0, d1
 	move.b	(VDP_HV).l, d1			/* start line */
@@ -425,8 +436,22 @@ host_hint:
 	   control-word write; the movie's VDP access is all in its V-int. */
 	move.w	#0x8AFF, (VDP_CTRL).l
 	/* The driver's work: busy-wait N lines ... */
+.ifdef HOST_LOAD_TRACE
+	move.w	load_index, d0
+	moveq	#0, d3
+	lea	load_table, a0
+	move.b	(a0,d0.w), d3			/* this VBlank's measured lines */
+	addq.w	#1, d0
+	cmpi.w	#load_table_end-load_table, d0
+	blo.s	1f
+	moveq	#0, d0
+1:
+	move.w	d0, load_index
+.else
+	move.w	#HOST_LOAD_LINES, d3
+.endif
 	move.w	d1, d2
-	addi.w	#HOST_LOAD_LINES, d2
+	add.w	d3, d2
 1:
 	moveq	#0, d0
 	move.b	(VDP_HV).l, d0
@@ -465,7 +490,7 @@ host_hint:
 	move.w	d0, load_stats+6		/* latest end line */
 6:
 	sub.w	d1, d0
-	subi.w	#HOST_LOAD_LINES, d0		/* extra lines beyond the asked load */
+	sub.w	d3, d0				/* extra lines beyond the asked load */
 	cmpi.w	#2, d0
 	bls.s	7f
 	addq.w	#1, load_stats+4		/* preempted */
@@ -479,7 +504,7 @@ hh_second:
 	   the line for the next frame's first interrupt. */
 	move.w	#0x8A00|HINT_LINE, (VDP_CTRL).l
 hh_done:
-	movem.l	(sp)+, d0-d2/a0
+	movem.l	(sp)+, d0-d3/a0
 	rte
 .endif
 
@@ -503,6 +528,12 @@ dbgfont:
 main_module:
 	.incbin	"MOVIEM.BIN"
 	.align	2
+.ifdef HOST_LOAD_TRACE
+load_table:
+	.incbin	"host_load.bin"
+load_table_end:
+	.align	2
+.endif
 
 	.bss
 frame_count:	.space 2
@@ -514,8 +545,9 @@ word_errors:	.space 2
 vram_errors:	.space 2
 int_check:	.space 2
 play_count:	.space 2
-.ifdef HOST_LOAD_LINES
+.ifdef HOST_LOAD
 load_stats:	.space 10		/* runs, in blank, preempted, latest end, max extra */
 load_counting:	.space 2
+load_index:	.space 2
 .endif
 font_expanded:	.space FONT_TILES*32
