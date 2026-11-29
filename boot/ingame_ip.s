@@ -46,8 +46,8 @@
 .if PC_DIC_PATTERNS != 0
 .error "the in-game Main module has no DicBuf"
 .endif
-.if (PC_TCOLS & 7) || (PC_TCOLS > 40) || (PC_TROWS > 28)
-.error "the in-game Main module needs whole bitmap bytes per name-table row"
+.if (PC_TCOLS < 8) || (PC_TCOLS > 40) || (PC_TROWS > 28)
+.error "the in-game Main module needs an 8..40-column, at most 28-row grid"
 .endif
 
 /* Diagnostic build options (never in a game build):
@@ -97,7 +97,10 @@
 .equ NT_BAND_WORDS, (PC_TROWS-1)*64+PC_TCOLS
 .equ SHADOW_BYTES, NT_BAND_WORDS*2
 .equ ROW_GAP_BYTES, (64-PC_TCOLS)*2
+/* With whole bitmap bytes per row, a list item's row follows from its bitmap
+   byte; otherwise (for example 36 columns) from a per-cell row table. */
 .equ ROW_BM_BYTES, PC_TCOLS/8
+.equ ROWS_BY_CELL, (PC_TCOLS & 7) != 0
 .equ FINAL_SLOT, PC_POOL-12			/* final-only slots end the pool */
 .equ FINAL_DST, (FINAL_SLOT+1)*32		/* their first VRAM byte */
 .equ FINAL_MAX_PATTERNS, 12
@@ -169,6 +172,28 @@ ingame_main:
 	move.w	(a0)+, p_flags
 	move.l	#-1, published
 	move.l	#-1, rec_done
+.if ROWS_BY_CELL
+	/* cell_row[c] = row of cell c; row_gap[r] = pitch bytes above row r */
+	lea	cell_row, a1
+	moveq	#0, d1
+	moveq	#PC_TCOLS, d2
+	move.w	#PC_CELLS-1, d0
+1:
+	move.b	d1, (a1)+
+	subq.w	#1, d2
+	bne.s	2f
+	addq.w	#1, d1
+	moveq	#PC_TCOLS, d2
+2:
+	dbra	d0, 1b
+	lea	row_gap, a1
+	moveq	#0, d1
+	moveq	#PC_TROWS-1, d0
+1:
+	move.w	d1, (a1)+
+	addi.w	#ROW_GAP_BYTES, d1
+	dbra	d0, 1b
+.else
 	/* row_gap[b] = pitch bytes above bitmap byte b's row */
 	lea	row_gap, a1
 	moveq	#0, d1
@@ -183,6 +208,7 @@ ingame_main:
 	addi.w	#ROW_GAP_BYTES, d1
 2:
 	dbra	d0, 1b
+.endif
 	lea	palidx_image, a0
 	move.l	a0, palidx_ptr
 	/* Own the interrupts: only the movie's vertical interrupt is taken,
@@ -420,7 +446,7 @@ slot_cram_clear:
 /* Apply the owned bank's control to the shadow at a2. A fade copies its
    inline CRAM image to the frame's fade buffer. d7 = frame. */
 apply_control:
-	movem.l	d0-d6/a0-a3, -(sp)
+	movem.l	d0-d6/a0-a4, -(sp)
 	lea	(CTRL_SCR+4).l, a0
 	move.w	(a0)+, d5			/* list bit, type, count */
 	move.w	d5, d6
@@ -452,14 +478,21 @@ apply_control:
 1:
 	btst	#LIST_BIT, d5
 	bne	ac_list
-	/* Bitmap: one bit per cell, LSB first, then one entry per set bit. Each
-	   name-table row is a whole number of bitmap bytes. */
+	/* Bitmap: one bit per cell, LSB first, then one entry per set bit. d6
+	   counts the cells left in the current name-table row; a byte that
+	   crosses a row end (only when the row is not whole bytes) takes the
+	   per-cell path. */
 	movea.l	a0, a1				/* bitmap */
 	adda.w	#((PC_BMBYTES+1)&0xFFFE), a0	/* entries */
 	move.w	#PC_BMBYTES-1, d5
-	moveq	#ROW_BM_BYTES, d6		/* bytes left in this row */
+	moveq	#PC_TCOLS, d6			/* cells left in this row */
 ac_byte:
 	move.b	(a1)+, d0
+.if ROWS_BY_CELL
+	cmpi.w	#8, d6
+	blo.s	ac_cross
+.endif
+	tst.b	d0
 	beq.s	ac_zero
 	cmpi.b	#0xFF, d0
 	beq.s	ac_full
@@ -484,17 +517,42 @@ ac_full:
 	move.w	d3, (a2)+
 	.endr
 ac_next:
-	subq.w	#1, d6
+	subq.w	#8, d6
 	bne.s	1f
 	lea	ROW_GAP_BYTES(a2), a2		/* next name-table row */
-	moveq	#ROW_BM_BYTES, d6
+	moveq	#PC_TCOLS, d6
 1:
 	dbra	d5, ac_byte
-	bra.s	ac_done
+	bra	ac_done
+.if ROWS_BY_CELL
+ac_cross:
+	/* Fewer than eight cells left in the row: check the row end per cell.
+	   Padding bits after the last cell are zero and write nothing. */
+	moveq	#7, d1
+2:
+	lsr.b	#1, d0
+	bcc.s	3f
+	move.w	(a0)+, d3
+	andi.w	#0x67FF, d3
+	move.w	d3, (a2)
+3:
+	addq.l	#2, a2
+	subq.w	#1, d6
+	bne.s	4f
+	lea	ROW_GAP_BYTES(a2), a2
+	moveq	#PC_TCOLS, d6
+4:
+	dbra	d1, 2b
+	dbra	d5, ac_byte
+	bra	ac_done
+.endif
 ac_list:
 	/* Items address the logical cell (offset = cell*2); row_gap adds the
 	   pitch of the rows above it. */
 	lea	row_gap, a3
+.if ROWS_BY_CELL
+	lea	cell_row, a4
+.endif
 	subq.w	#1, d4
 1:
 	move.w	(a0)+, d0			/* logical byte offset */
@@ -502,14 +560,22 @@ ac_list:
 	cmpi.w	#PC_CELLS*2, d0
 	bhs.s	2f
 	move.w	d0, d2
+.if ROWS_BY_CELL
+	lsr.w	#1, d2				/* cell */
+	moveq	#0, d3
+	move.b	(a4,d2.w), d3			/* its row */
+	add.w	d3, d3
+	add.w	(a3,d3.w), d0
+.else
 	lsr.w	#4, d2				/* bitmap byte = cell/8 */
 	add.w	d2, d2
 	add.w	(a3,d2.w), d0
+.endif
 	move.w	d1, (a2,d0.w)
 2:
 	dbra	d4, 1b
 ac_done:
-	movem.l	(sp)+, d0-d6/a0-a3
+	movem.l	(sp)+, d0-d6/a0-a4
 	rts
 
 /* PALIDX: a segment switch at frame d7 reloads CRAM from PALTAB. */
@@ -1205,7 +1271,12 @@ finbuf0:	.space FINAL_MAX_PATTERNS*32
 finbuf1:	.space FINAL_MAX_PATTERNS*32
 fade0:		.space 128
 fade1:		.space 128
+.if ROWS_BY_CELL
+row_gap:	.space PC_TROWS*2
+cell_row:	.space (PC_CELLS+1)&0xFFFE
+.else
 row_gap:	.space PC_BMBYTES*2
+.endif
 shadow0:	.space SHADOW_BYTES
 shadow1:	.space SHADOW_BYTES
 	.align	2
