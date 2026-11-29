@@ -514,7 +514,7 @@ leaves `0xA12010` zero on return. Other comm words are not touched.
 
 | Domain | The movie uses | The game keeps |
 |---|---|---|
-| Main RAM | the Main module at its link base: 3,130-byte image plus 8,672 bytes of state, 11,804 bytes in all (008/009 builds, budget 16 KiB); the game's stack | everything else; the game's stack also carries the module's calls and its VBlank hook (about 256 bytes) |
+| Main RAM | the Main module at its link base, image plus state: 11,832 bytes for a 320x224 window (3,158-byte image), 11,786 for 288x200 and 10,160 for 256x176 (budget 16 KiB); the game's stack | everything else; the game's stack also carries the module's calls and its VBlank hook (about 256 bytes) |
 | Sub PRG-RAM | `0x40000..0x7FFFF` (map below) | `0x00000..0x3FFFF`, including its own program and BIOS areas; the module runs on the game's Sub stack |
 | Word RAM | 1M mode: the top 40 KiB of each bank (bank offsets `0x16000..0x1FFFF`) | 2M bytes `0x00000..0x2AFFF` (176,128), which no 1M offset at or above `0x16000` maps to |
 | VRAM | tiles 1–1,279 (`0x0020..0x9FFF`), the 64x32 name table, the first entry of the game's horizontal-scroll table, VSRAM words 0–1, all of CRAM | everything else, including tile 0 |
@@ -574,7 +574,13 @@ VBlank has come. Frame 1's publication anchors the cadence. A frame's records
 start only after the preceding frame is on screen, and a frame is armed for
 publication only after its records have started. Word-RAM DMA uses `src+2`
 and rewrites the first word. Task level builds each frame's name-table shadow
-(two 64-pitch shadows, 3,536 bytes each) from the control in the owned bank.
+from the control in the owned bank. The two 64-pitch shadows cover the
+window's band, `(rows - 1) * 64 + columns` words (3,536 bytes each at
+320x224, 3,144 at 288x200, 2,752 at 256x176), so the shadow copy, the
+change walk and the publication DMA shrink with a smaller centred window; the
+rest of the 40x28 screen stays the black tile 0 that frame -1 wrote. A row
+that is not a whole number of bitmap bytes (36 columns at 288x200) adds a
+one-byte-per-cell row table for update lists.
 
 ### Test host
 
@@ -590,6 +596,14 @@ then Sub status, Sub slips, Word-RAM errors, VRAM errors (font and plane B),
 an interrupt check (0 when both host interrupts run again) and the play count.
 It plays the movie again five seconds later.
 `harness/ingame_player` checks such captures.
+
+Built with `INGAME_HOST_LOAD=N` or `INGAME_HOST_LOAD_TRACE=FILE.tsv` (CONFIG.md),
+the horizontal interrupt stands in for the game's music driver and the movie
+keeps it running (flag bit 1): once per frame it busy-waits N lines from line
+8, or the trace's line count for that VBlank from line 36, then holds the Sub
+bus and reads PRG-RAM for about 400 cycles. A third row then shows its runs,
+runs that ended in the vertical blank, preempted runs, the latest end line and
+the largest overrun in lines.
 
 ## Startup and Per-Frame CPU Sequence
 
@@ -1361,7 +1375,7 @@ Subは`0xA12020`で報告します（`STAT_BOOT_STAGE` `0x8001`、`STAT_READY` `
 
 | 領域 | movieが使う | gameが持ち続ける |
 |---|---|---|
-| Main RAM | link baseのMain module: 3,130 byteのimageと8,672 byteの状態、合計11,804 byte（008/009のbuild、予算16 KiB）、それにgameのstack | それ以外すべて。gameのstackはmoduleの呼び出しとVBlank hookも載せる（約256 byte） |
+| Main RAM | link baseのMain module。imageと状態で、320x224の窓なら11,832 byte（imageは3,158 byte）、288x200なら11,786、256x176なら10,160（予算16 KiB）、それにgameのstack | それ以外すべて。gameのstackはmoduleの呼び出しとVBlank hookも載せる（約256 byte） |
 | Sub PRG-RAM | `0x40000..0x7FFFF`（下のmap） | `0x00000..0x3FFFF`（自分のprogramとBIOS領域を含む）。moduleはgameのSub stackで動く |
 | Word RAM | 1M mode: 各bankの上端40 KiB（bank offset `0x16000..0x1FFFF`） | 2M byte `0x00000..0x2AFFF`（176,128）。`0x16000`以上の1M offsetはここに対応しない |
 | VRAM | tile 1〜1,279（`0x0020..0x9FFF`）、64x32 name table、gameのhorizontal-scroll tableの先頭entry、VSRAM word 0〜1、CRAM全体 | それ以外すべて（tile 0を含む） |
@@ -1416,7 +1430,12 @@ publishします（final-tail pattern、64x32 name-table bandを1回のDMA、CRA
 frame 1のpublishがcadenceの基準です。frameのrecordは前のframeが画面に出てから
 始まり、frameはrecordが始まってからはじめてpublish可能になります。Word-RAM DMAは
 `src+2`を使い、先頭wordを書き直します。task levelは、所有bankのcontrolから各frameの
-name-table shadow（64 pitchのshadow 2つ、各3,536 byte）を作ります。
+name-table shadowを作ります。64 pitchのshadow 2つは窓のband、
+`(rows - 1) * 64 + columns` word（320x224で各3,536 byte、288x200で3,144、
+256x176で2,752）を覆うため、中央の窓を小さくすると、shadowのcopy、変更の走査、
+publishのDMAが小さくなります。40x28画面の残りは、frame -1が書いた黒のtile 0の
+ままです。行がbitmapの整数byteにならない窓（288x200の36列）では、update list用に
+cellごと1 byteの行tableが加わります。
 
 ### Test host
 
@@ -1430,6 +1449,13 @@ pattern、tile 1,400のfont。Sub programはfileを探し、要求を受ける�
 Sub status、Sub slip数、Word-RAM error数、VRAM error数（fontとplane B）、割り込み
 check（hostの2つの割り込みがまた動けば0）、再生回数。5秒後にもう一度再生します。
 そのcaptureは`harness/ingame_player`が確かめます。
+
+`INGAME_HOST_LOAD=N`または`INGAME_HOST_LOAD_TRACE=FILE.tsv`（CONFIG.md）で
+buildすると、horizontal interruptがgameのmusic driverの代わりになり、movieは
+それを動かし続けます（flag bit 1）。毎frame 1回、line 8からN line、または
+line 36からtraceのそのVBlankのline数だけ忙しく回り、続けて約400 cycle Sub busを
+保持してPRG-RAMを読みます。3行目にその実行回数、vertical blankで終わった回数、
+割り込まれた回数、最も遅い終了line、超過の最大line数を表示します。
 
 ## StartupとframeごとのCPU sequence
 
