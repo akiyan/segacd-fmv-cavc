@@ -1,0 +1,42 @@
+schema_version = 5
+
+# Machi movie 015 (Takamine Ryuji, chapter 1) for in-game playback in the Mega
+# CD port: full 320x224 at the native 15 fps with the 256x176 window's cold cap
+# 192. The source is a silent Duck TrueMotion 1 AVI; the encoder carries a
+# silent audio track for it.
+[source]
+path = "assets/machi_015.avi"
+fps = "15"
+duration = "4.466667"
+# The Saturn's 320-dot mode uses the same 6.7 MHz dot clock as H40, so its
+# pixels already have the 32:35 aspect; the AVI only carries a 1:1 default.
+sar = "32:35"
+
+[video]
+width = 320
+height = 224
+fit = "pad"
+master_denoise = false
+
+[output]
+directory = "tmpfs/machi_r1_015_ingame_H40_320x224_c192/sim"
+reuse = false
+emit_decisions = true
+
+[encoder]
+# At cap 240 this movie's loads split into about 55 VBlank pattern transfers a
+# frame and 43 of its 67 frames ran up to 5-7 VBlanks behind frame 1. Cap 192
+# sends fewer patterns a frame for a little more Miss.
+cold_cap = 192
+
+[palette]
+algorithm = "mosaic-gm"
+
+[resources]
+# The in-game player's share of the 256 KiB PRG-RAM loan after its Sub
+# module, ADPCM tables, decode buffer, pending WordBuf sectors and APPLY.
+prg_ring_kib = 218
+vram_pool_tiles = 1279
+dic_patterns = 0
+word_ram_bank_kib = 40
+apply_kib = 16
