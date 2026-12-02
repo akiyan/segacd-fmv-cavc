@@ -14,7 +14,9 @@ points plane B at its name table and ends when the host's plane B returns. For e
   (within 38 lines of the movie's VBlank hook entry, which BlastEm logs as
   the hook's register-15 write) and inside the movie's VRAM budget (pattern
   pool, its name table and the first horizontal-scroll entry);
-* the publication cadence, reported as VBlanks between publications.
+* the publication cadence, reported as VBlanks between publications;
+* no VBlank of the play shows the host's sprite 0 (at --sprites), which the
+  host's routine (flag bit 3) showed while its screen stayed up.
 
 It then reads the host's result rows from its name table after each play.
 This is a diagnostic, not a recording gate; no assembly is reimplemented.
@@ -90,7 +92,7 @@ def host_rows(vram, nt):
     for row in (2, 3, 4):
         entries = struct.unpack_from(">64H", vram, nt + row * 128)
         digits, row_values = [], []
-        for entry in entries[1:31]:
+        for entry in entries[1:41]:
             tile = entry & 0x7FF
             if FONT_TILE <= tile < FONT_TILE + 16:
                 digits.append(tile - FONT_TILE)
@@ -101,7 +103,13 @@ def host_rows(vram, nt):
     return values
 
 
-def check(trace, header, profile, nt, hscroll, profile_log=False):
+def sprite_on_screen(vram, sprites):
+    """Whether sprite 0 of the table at sprites (1x1 cell) is visible."""
+    y, _, _, x = struct.unpack_from(">4H", vram, sprites)
+    return 121 <= (y & 0x3FF) < 128 + 224 and 121 <= (x & 0x1FF) < 128 + 320
+
+
+def check(trace, header, profile, nt, hscroll, profile_log=False, sprites=0xF000):
     constants = parse_header_sector(header.read_bytes()[:2048], ingame=True)
     columns, rows, expected = expected_pictures(profile, constants.frames)
     col0, row0 = (40 - columns) // 2, (28 - rows) // 2
@@ -135,11 +143,13 @@ def check(trace, header, profile, nt, hscroll, profile_log=False):
                     shown = picture(vram, cram, nt, col0, row0, columns, rows)
                     if index >= len(expected) or shown != expected[index]:
                         play["wrong_blanks"].append((play["blanks"], index))
+                if sprite_on_screen(vram, sprites):
+                    play["sprite_blanks"].append(play["blanks"])
                 play["blanks"] += 1
             if event.address == 4 and host:
                 if event.data[0] == movie_reg4 and play is None:
                     play = dict(published=[], wrong_blanks=[], outside_blank=[],
-                                outside_budget=[], latest=0, blanks=0)
+                                outside_budget=[], sprite_blanks=[], latest=0, blanks=0)
                     hook_cycle = event.cycle
                 elif event.data[0] != movie_reg4 and play is not None:
                     play["complete"] = True
@@ -198,10 +208,13 @@ def check(trace, header, profile, nt, hscroll, profile_log=False):
             "latest_write_lines_after_hook_entry": round(play["latest"] / LINE_CYCLES, 1),
             "writes_outside_budget": len(play["outside_budget"]),
             "first_outside_budget": play["outside_budget"][:5],
+            "blanks_showing_host_sprite": len(play["sprite_blanks"]),
+            "first_host_sprite": play["sprite_blanks"][:5],
             "host_rows_after": play.get("host_rows"),
         })
     ok = all(r["publications"] == constants.frames and not r["blanks_showing_a_wrong_picture"]
              and not r["writes_outside_vblank"] and not r["writes_outside_budget"]
+             and not r["blanks_showing_host_sprite"]
              for r in results if r["complete"])
     return {"result": "PASS" if ok else "FAIL", "plays": results}
 
@@ -213,12 +226,14 @@ def main():
     parser.add_argument("--profile", type=Path, required=True)
     parser.add_argument("--nt", type=lambda v: int(v, 0), default=0xC000)
     parser.add_argument("--hscroll", type=lambda v: int(v, 0), default=0xF400)
+    parser.add_argument("--sprites", type=lambda v: int(v, 0), default=0xF000,
+                        help="the host's sprite attribute table")
     parser.add_argument("--profile-log", action="store_true",
                         help="allow the IDLE_PROFILE build's VSRAM 0x40..0x4F log")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     report = check(args.trace, args.header, args.profile, args.nt, args.hscroll,
-                   args.profile_log)
+                   args.profile_log, args.sprites)
     text = json.dumps(report, indent=1)
     if args.json:
         args.json.write_text(text + "\n", encoding="utf-8")

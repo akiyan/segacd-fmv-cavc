@@ -29,10 +29,20 @@
  *               bit 1 = keep the host's horizontal interrupt enabled,
  *               bit 2 = keep the host's screen up until frame 0's data
  *               arrives, keeping the boot-VRAM records meanwhile in the
- *               2M Word-RAM range +20/+24 lends (its contents are lost)
+ *               2M Word-RAM range +20/+24 lends (its contents are lost),
+ *               bit 3 (with bit 2) = call the host routine at +26 meanwhile
  *   +20 .l  with bit 2: 2M Word-RAM byte address of the lent range
  *               (a multiple of 4, below the movie's own area)
  *   +24 .w  with bit 2: its length in 2M bytes
+ *   +26 .l  with bits 2 and 3: a host routine the VBlank hook calls once a
+ *               VBlank while the host's screen stays up, and once more as
+ *               it goes black, like a C function f(unsigned long n): n (also
+ *               in d0) counts the VBlanks from 1, 0xFFFF on the last call.
+ *               It runs inside the blank at the hook's interrupt level, may
+ *               change any register, and must be short and leave the VDP
+ *               between whole writes; the hook sets its own state after it.
+ *               If the Sub refuses the stream first (0xBAD1), the last call
+ *               never comes and the host's screen is still up.
  * Return: d0.w status (0 = played, 0xBAD1 = the Sub refused the stream),
  *   d1.l frames published, d2.w frames published after their deadline,
  *   d3.w largest lateness in VBlanks, d4.w Sub slip recoveries,
@@ -190,6 +200,10 @@ ingame_main:
 	lsr.w	#1, d0
 	divu.w	#34, d0
 	move.w	d0, sc_left
+	btst	#3, p_flags+1
+	beq.s	2f
+	move.l	(a0)+, p_tick
+2:
 	move.w	#1, held			/* bit 0: the blank is still to come */
 1:
 	move.l	#-1, published
@@ -803,6 +817,24 @@ vint_hook:
 	movem.l	d0-d7/a0-a6, -(sp)
 	move.w	(GA_STOPWATCH).l, vb_tick0
 	addq.w	#1, vb_count
+	/* Flag bit 3: the host's routine, while its screen is up and as it
+	   goes black (the blank job of this VBlank follows). */
+	move.l	p_tick, d1
+	beq.s	3f
+	moveq	#0, d0
+	move.w	vb_count, d0
+	btst	#0, held+1
+	bne.s	2f
+	cmpi.w	#JOB_BLANK, vjob
+	bne.s	3f
+	clr.l	p_tick
+	move.w	#0xFFFF, d0
+2:
+	movea.l	d1, a0
+	move.l	d0, -(sp)
+	jsr	(a0)
+	addq.l	#4, sp
+3:
 	lea	VDP_CTRL, a6
 	lea	VDP_DATA, a5
 	move.w	#0x8F02, (a6)			/* autoincrement 2 */
@@ -1320,6 +1352,7 @@ p_reg4:		.space 2
 p_reg7:		.space 2
 p_vint_slot:	.space 4
 p_flags:	.space 2
+p_tick:		.space 4
 host_vint:	.space 4
 host_sr:	.space 2
 held:		.space 2			/* flag bit 2: blank, records to come */

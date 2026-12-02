@@ -21,8 +21,11 @@ gaps between publications, each frame's lateness against frame 1's
 publication (count, largest, mean), and the test host's result rows drawn
 after the play. With `make ingame-disc INGAME_HOST_LOAD=N` the host's third
 row holds the music-driver stand-in's runs, runs that ended in the vertical
-blank, preempted runs, the latest end line and the largest extra lines. `PASS` needs exact pictures and no write outside the blank or budget in
-every complete play. Add `--profile-log` for a diagnostic build, whose VSRAM
+blank, preempted runs, the latest end line and the largest extra lines. It
+also counts the VBlanks of each play that show the host's sprite 0 (the
+digit its flag-bit-3 routine showed while its screen stayed up; `--sprites`
+gives the sprite table). `PASS` needs exact pictures, no write outside the
+blank or budget and no such sprite in every complete play. Add `--profile-log` for a diagnostic build, whose VSRAM
 log is otherwise counted as outside the budget.
 
 ## Main idle time

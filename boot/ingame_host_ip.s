@@ -6,14 +6,17 @@
  * 0xF400), its own level-6 frame counter and level-4 horizontal interrupt,
  * and its own data in the low 172 KiB of 2M Word RAM, whose top 12 KiB it
  * lends to the movie (flag bit 2: its screen stays up until frame 0's data
- * arrives). It loads the in-game Main module into Main RAM at
+ * arrives; flag bit 3: meanwhile the movie calls host_tick each VBlank, which
+ * shows the VBlank count as a sprite digit and hides it on the last call). It
+ * loads the in-game Main module into Main RAM at
  * INGAME_MAIN_BASE, asks its Sub program to start the in-game Sub module,
  * calls the Main module, and then checks what the movie left behind:
  *
  *   row 2: status, frames, late frames, largest lateness, slips, desyncs
  *   row 3: Sub status, Sub slips, Word-RAM errors (below the lent range),
  *          VRAM errors (font and plane B), interrupt check (0 = both
- *          counters run again), play count
+ *          counters run again), play count, host_tick calls, host_tick
+ *          check (0 = n counted 1, 2, ... and the last call came once)
  *
  * The host's horizontal interrupt fires three times a frame only to prove
  * that the movie hands it back; the movie masks it while it plays. The
@@ -57,9 +60,9 @@
 .endif
 .ifdef HOST_LOAD
 .equ LOAD_BUS_WORDS, 16			/* about 400 cycles of PRG-RAM reads */
-.equ MOVIE_FLAGS, 7			/* restore registers, keep this interrupt, lend */
+.equ MOVIE_FLAGS, 15			/* restore registers, keep this interrupt, lend, tick */
 .else
-.equ MOVIE_FLAGS, 5			/* restore registers, lend */
+.equ MOVIE_FLAGS, 13			/* restore registers, lend, tick */
 .endif
 
 .equ WORD_RAM, 0x00200000
@@ -73,6 +76,9 @@
 .equ FONT_TILE, 1400			/* host tiles above the movie's pool */
 .equ FONT_ADDR, FONT_TILE*32
 .equ FONT_TILES, 16
+.equ SPRITES, 0xF000
+.equ TICK_X, 128+304			/* host_tick's digit: bottom right */
+.equ TICK_Y, 128+200
 
 .equ REG0, 0x8014			/* horizontal interrupt enabled */
 .equ REG1, 0x8174			/* display, VInt, DMA, mode 5 */
@@ -106,7 +112,7 @@ ip_entry:
 	move.w	#0x8134, (a6)			/* display off while drawing */
 	move.w	#REG2, (a6)
 	move.w	#REG4, (a6)
-	move.w	#0x8500|(0xF000>>9), (a6)	/* sprites 0xF000 */
+	move.w	#0x8500|(SPRITES>>9), (a6)
 	move.w	#0x8B00, (a6)
 	move.w	#0x8C81, (a6)			/* H40 */
 	move.w	#0x8D00|(HSCROLL>>10), (a6)
@@ -176,6 +182,7 @@ play_again:
 	movea.l	8(a0), a1
 	movea.l	20(a1), a1			/* entry */
 	lea	movie_params, a0
+	move.l	#0x00001000, tick_calls		/* calls 0; check 0x1000, one last call due */
 .ifdef HOST_LOAD
 	lea	load_stats, a2
 	clr.l	(a2)+
@@ -393,7 +400,7 @@ result_screen:
 	bsr	put_row
 	move.l	#PLANE_A+(3*64+1)*2, d0
 	lea	sub_status, a0
-	moveq	#6-1, d3
+	moveq	#8-1, d3
 	bsr	put_row
 .ifdef HOST_LOAD
 	move.l	#PLANE_A+(4*64+1)*2, d0
@@ -425,6 +432,36 @@ put_row:
 host_vint:
 	addq.w	#1, frame_count
 	rte
+
+/* Flag bit 3: called by the movie's VBlank hook as f(unsigned long n) while
+   this screen stays up (n = 1, 2, ...) and once as it goes black (n =
+   0xFFFF). Shows n's low digit as sprite 0 and hides it on the last call. */
+host_tick:
+	move.l	4(sp), d1
+	cmp.l	d0, d1
+	bne.s	3f				/* n not also in d0 */
+	addq.w	#1, tick_calls
+	lea	VDP_CTRL, a0
+	move.w	#0x8F02, (a0)			/* its own autoincrement */
+	move.l	#0x40000000|((SPRITES&0x3FFF)<<16)|(SPRITES>>14), (a0)
+	cmpi.w	#0xFFFF, d1
+	beq.s	2f
+	cmp.w	tick_calls, d1
+	bne.s	3f				/* not counted from 1 */
+	andi.w	#0x000F, d1
+	addi.w	#0x8000|FONT_TILE, d1
+	move.w	#TICK_Y, -4(a0)
+	move.w	#0x0000, -4(a0)			/* 1x1, last sprite */
+	move.w	d1, -4(a0)
+	move.w	#TICK_X, -4(a0)
+	rts
+2:
+	move.w	#0, -4(a0)			/* off screen */
+	subi.w	#0x1000, tick_check		/* the last call */
+	rts
+3:
+	addq.w	#1, tick_check
+	rts
 host_hint:
 .ifndef HOST_LOAD
 	addq.w	#1, hint_count
@@ -525,9 +562,10 @@ movie_params:
 	.word	REG4
 	.word	REG7
 	.long	EXVEC_LEVEL6
-	.word	MOVIE_FLAGS		/* restore the display registers (+ keep H-int), lend */
+	.word	MOVIE_FLAGS		/* restore the display registers (+ keep H-int), lend, tick */
 	.long	HOST_LENT		/* 2M Word RAM the movie may use until frame 0 */
 	.word	HOST_LENT_BYTES
+	.long	host_tick		/* called each VBlank meanwhile (flag bit 3) */
 dbgfont:
 	.incbin	"dbgfont.bin"
 	.align	2
@@ -551,6 +589,8 @@ word_errors:	.space 2
 vram_errors:	.space 2
 int_check:	.space 2
 play_count:	.space 2
+tick_calls:	.space 2
+tick_check:	.space 2
 .ifdef HOST_LOAD
 load_stats:	.space 10		/* runs, in blank, preempted, latest end, max extra */
 load_counting:	.space 2

@@ -500,9 +500,10 @@ scroll windows; their assembly rejects other streams.
 | `+4` | word | the game's VDP register 0 as a register write (`0x80xx`); always restored |
 | `+6`, `+8`, `+10`, `+12` | word | the game's registers 1, 2, 4 and 7 |
 | `+14` | long | address of the level-6 jump-table target long (BIOS: `0xFFFD08`) |
-| `+18` | word | bit 0: restore registers 1, 2, 4 and 7 before returning; otherwise the last movie frame stays up. Bit 1: keep the game's horizontal interrupt (for example its music driver) running during the movie. Bit 2: keep the game's screen up until frame 0's data arrives, lending the range at `+20` (below) |
+| `+18` | word | bit 0: restore registers 1, 2, 4 and 7 before returning; otherwise the last movie frame stays up. Bit 1: keep the game's horizontal interrupt (for example its music driver) running during the movie. Bit 2: keep the game's screen up until frame 0's data arrives, lending the range at `+20` (below). Bit 3, with bit 2: meanwhile call the game's routine at `+26` |
 | `+20` | long | with bit 2: 2M Word-RAM byte address of a range the game lends until frame 0's data arrives; a multiple of 4, and the range ends at or below `0x2C000` |
 | `+24` | word | with bit 2: that range's length in 2M bytes |
+| `+26` | long | with bits 2 and 3: address of a game routine the movie's VBlank hook calls (below) |
 
 The two calls meet through the comm registers: Main writes `CMD_STREAM`
 (`0x50`) and `CMD_SWAP` (`0x51`) to `0xA12010` and acknowledges boot
@@ -516,7 +517,7 @@ leaves `0xA12010` zero on return. Other comm words are not touched.
 
 | Domain | The movie uses | The game keeps |
 |---|---|---|
-| Main RAM | the Main module at its link base, image plus state: 12,042 bytes for a 320x224 window (3,368-byte image), 12,000 for 288x200 and 10,370 for 256x176 (budget 16 KiB); the game's stack | everything else; the game's stack also carries the module's calls and its VBlank hook (about 256 bytes) |
+| Main RAM | the Main module at its link base, image plus state: 12,118 bytes for a 320x224 window (3,438-byte image), 12,072 for 288x200 and 10,446 for 256x176 (budget 16 KiB); the game's stack | everything else; the game's stack also carries the module's calls and its VBlank hook (about 256 bytes) |
 | Sub PRG-RAM | `0x40000..0x7FFFF` (map below) | `0x00000..0x3FFFF`, including its own program and BIOS areas; the module runs on the game's Sub stack |
 | Word RAM | 1M mode: the top 40 KiB of each bank (bank offsets `0x16000..0x1FFFF`); with flag bit 2 also the lent range, whose contents are lost | 2M bytes `0x00000..0x2AFFF` (176,128), which no 1M offset at or above `0x16000` maps to, less the lent range |
 | VRAM | tiles 1–1,279 (`0x0020..0x9FFF`), the 64x32 name table, the first entry of the game's horizontal-scroll table, VSRAM words 0–1, all of CRAM | everything else, including tile 0 |
@@ -601,6 +602,19 @@ black screen at the stage; the 320x224 in-game streams measured so far have
 159 records (a 10,812-byte range). If Sub refuses the header, the game's
 screen is never touched.
 
+With flag bit 3 as well, the hook calls the game's routine at `+26` first
+thing in each VBlank while the game's screen stays up, and once more in the
+VBlank that shows frame -1, before it does. The routine is called like a C
+function `f(unsigned long n)`: the long `n` is on the stack and also in
+`d0`; it counts those VBlanks from 1 and is `0xFFFF` on the last call. It may
+change any register and write the VDP (setting its own autoincrement), as
+long as it leaves no write half done and stays short; the hook sets its own
+VDP state after it. A game uses it to keep a loading sign moving over its
+picture and to take it off on the last call, so that no sprite of the game's
+shows over the movie. The routine must lie outside the module's Main RAM.
+If Sub refuses the header, the last call never comes and the game's screen
+is still up when the call returns.
+
 ### Test host
 
 `make ingame-disc` builds a disc whose boot program stands in for a game
@@ -608,12 +622,15 @@ screen is never touched.
 B `0xE000`, sprites `0xF000`, horizontal scroll `0xF400`, H40, 64x32, a
 level-6 frame counter and a horizontal interrupt every 96 lines, a pattern in
 the low 176,128 bytes of Word RAM, whose top 12 KiB it lends with flag bit 2,
-and a font at tile 1,400. Its Sub program finds the files, then on request
+and a font at tile 1,400. With flag bit 3 its routine shows the VBlank count's
+low digit as sprite 0 at the bottom right and hides it on the last call. Its Sub program finds the files, then on request
 loads and calls the Sub module; its Main program calls the Main module.
 After each play it shows two rows: status, frames, late frames, largest
 lateness, slips, desynchronizations; then Sub status, Sub slips, Word-RAM
 errors (below the lent range), VRAM errors (font and plane B), an interrupt
-check (0 when both host interrupts run again) and the play count. It plays
+check (0 when both host interrupts run again), the play count, the
+routine's calls, and its check (0 when `n` counted 1, 2, ... in `d0` and on
+the stack and the last call came once). It plays
 the movie again five seconds later.
 `harness/ingame_player` checks such captures.
 
@@ -1381,9 +1398,10 @@ cadence、DicBufなし、scroll windowなしのstreamだけで、それ以外は
 | `+4` | word | gameのVDP register 0をregister write形式（`0x80xx`）で。常に復元 |
 | `+6`、`+8`、`+10`、`+12` | word | gameのregister 1、2、4、7 |
 | `+14` | long | level-6 jump tableの飛び先longの番地（BIOS: `0xFFFD08`） |
-| `+18` | word | bit 0: 戻る前にregister 1、2、4、7を復元する。0なら最後のmovie frameを表示したまま。bit 1: movie中もgameのhorizontal interrupt（たとえばmusic driver）を動かし続ける。bit 2: frame 0のdataが届くまでgameの画面を出したままにし、`+20`の範囲（下）を貸す |
+| `+18` | word | bit 0: 戻る前にregister 1、2、4、7を復元する。0なら最後のmovie frameを表示したまま。bit 1: movie中もgameのhorizontal interrupt（たとえばmusic driver）を動かし続ける。bit 2: frame 0のdataが届くまでgameの画面を出したままにし、`+20`の範囲（下）を貸す。bit 3（bit 2と共に）: その間`+26`のgameのroutineを呼ぶ |
 | `+20` | long | bit 2のとき: frame 0のdataが届くまでgameが貸す範囲の2M Word-RAM byte address。4の倍数で、範囲は`0x2C000`以下で終わる |
 | `+24` | word | bit 2のとき: その範囲の2M byteでの長さ |
+| `+26` | long | bit 2と3のとき: movieのVBlank hookが呼ぶgameのroutineのaddress（下） |
 
 2つの呼び出しはcomm registerで連絡します: Mainは`0xA12010`へ`CMD_STREAM`
 （`0x50`）と`CMD_SWAP`（`0x51`）を書き、boot handoffを`0xA12012`で確認します。
@@ -1397,7 +1415,7 @@ Subは`0xA12020`で報告します（`STAT_BOOT_STAGE` `0x8001`、`STAT_READY` `
 
 | 領域 | movieが使う | gameが持ち続ける |
 |---|---|---|
-| Main RAM | link baseのMain module。imageと状態で、320x224の窓なら12,042 byte（imageは3,368 byte）、288x200なら12,000、256x176なら10,370（予算16 KiB）、それにgameのstack | それ以外すべて。gameのstackはmoduleの呼び出しとVBlank hookも載せる（約256 byte） |
+| Main RAM | link baseのMain module。imageと状態で、320x224の窓なら12,118 byte（imageは3,438 byte）、288x200なら12,072、256x176なら10,446（予算16 KiB）、それにgameのstack | それ以外すべて。gameのstackはmoduleの呼び出しとVBlank hookも載せる（約256 byte） |
 | Sub PRG-RAM | `0x40000..0x7FFFF`（下のmap） | `0x00000..0x3FFFF`（自分のprogramとBIOS領域を含む）。moduleはgameのSub stackで動く |
 | Word RAM | 1M mode: 各bankの上端40 KiB（bank offset `0x16000..0x1FFFF`）。flag bit 2なら貸された範囲も使い、その中身は失われる | 2M byte `0x00000..0x2AFFF`（176,128）から貸した範囲を除いたもの。`0x16000`以上の1M offsetはここに対応しない |
 | VRAM | tile 1〜1,279（`0x0020..0x9FFF`）、64x32 name table、gameのhorizontal-scroll tableの先頭entry、VSRAM word 0〜1、CRAM全体 | それ以外すべて（tile 0を含む） |
@@ -1474,18 +1492,31 @@ streamで14〜15 VBlank）だけになります。一方、blankとrecordがそ�
 in-game streamはrecordが159個（範囲10,812 byte）です。Subがheaderを拒んだときは、
 gameの画面に一切触れません。
 
+flag bit 3も立てると、gameの画面が出ている間の各VBlankで、hookはまず`+26`の
+gameのroutineを呼び、frame -1を表示するVBlankでも、その前にもう1回呼びます。
+呼び方はC関数`f(unsigned long n)`と同じで、long `n`はstackに積まれ、`d0`にも
+入ります。`n`はそのVBlankを1から数え、最後の呼び出しでは`0xFFFF`です。routineは
+どのregisterを変えてもよく、VDPに書いてもかまいません（autoincrementは自分で
+設定する）。ただし書き込みを途中で残さず、短く終えます。hookは自分のVDPの状態を
+そのあとで設定します。gameはこれで絵の上のloading signを動かし続け、最後の
+呼び出しで消して、gameのspriteがmovieの上に出ないようにします。routineは
+moduleのMain RAMの外に置きます。Subがheaderを拒んだときは最後の呼び出しは来ず、
+呼び出しから戻ったときgameの画面はそのまま出ています。
+
 ### Test host
 
 `make ingame-disc`は、boot programがgameの代役になるdiscをbuildします
 （`boot/ingame_host_ip.s`、`boot/ingame_host_sp.s`）: plane A `0xC000`、plane B
 `0xE000`、sprite `0xF000`、horizontal scroll `0xF400`、H40、64x32、level-6の
 frame counterと96 lineごとのhorizontal interrupt、Word RAM下位176,128 byteの
-pattern（その上端12 KiBをflag bit 2で貸す）、tile 1,400のfont。Sub programは
+pattern（その上端12 KiBをflag bit 2で貸す）、tile 1,400のfont。flag bit 3の
+routineはVBlank数の下1桁を右下のsprite 0に出し、最後の呼び出しで消します。Sub programは
 fileを探し、要求を受けるとSub moduleを読み込んで呼びます。Main programはMain
 moduleを呼びます。再生のたびに2行を表示します: status、frame数、遅れたframe数、
 最大の遅れ、slip数、desync数。続いてSub status、Sub slip数、Word-RAM error数
 （貸した範囲より下）、VRAM error数（fontとplane B）、割り込みcheck（hostの2つの
-割り込みがまた動けば0）、再生回数。5秒後にもう一度再生します。
+割り込みがまた動けば0）、再生回数、routineの呼び出し回数、そのcheck（`n`が`d0`と
+stackで1、2、…と数え、最後の呼び出しが1回来れば0）。5秒後にもう一度再生します。
 そのcaptureは`harness/ingame_player`が確かめます。
 
 `INGAME_HOST_LOAD=N`または`INGAME_HOST_LOAD_TRACE=FILE.tsv`（CONFIG.md）で
