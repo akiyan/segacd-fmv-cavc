@@ -85,6 +85,7 @@ PLAYBACK_FPS = 0.0
 AUDIO_RATE = 0
 AUDIO_PCM = 0
 AUDIO_CONTROL = 0
+RESOURCE_BUDGET = av_config.ResourceBudget()
 STARTUP_AUDIO_FRAMES = av_config.STARTUP_AUDIO_PREFETCH_FRAMES
 PACK_FILL = av_config.PACK_FORWARD_FILL
 PCM_SYNC_LEAD = 0x3000
@@ -137,8 +138,8 @@ def configure_from_log(log):
     """
     global TCOLS, TROWS, C_CELLS, TILE, PATTERN_BYTES
     global FPS, VSYNC_N, PLAYBACK_FPS, AUDIO_RATE
-    global AUDIO_PCM, AUDIO_CONTROL
-    global RING_CAP_KB, RING_CAP_PAT
+    global AUDIO_PCM, AUDIO_CONTROL, RESOURCE_BUDGET
+    global RING_SIZE_KB, RING_CAP_KB, RING_CAP_PAT
     global RING_DELIVERY_CAP_KB, RING_DELIVERY_CAP_PAT
     global RING_JITTER_HEADROOM_KB
 
@@ -147,6 +148,18 @@ def configure_from_log(log):
     timing = cfg.get("timing") or {}
     audio = cfg.get("audio") or {}
     hardware = cfg.get("hardware") or {}
+
+    # Pack the stream against the budget the encoder used. Installing the
+    # log's budget also discards any inherited CBRSIM_RESOURCE_* value. A
+    # reduced budget is written to the header's RSRC extension; only the
+    # in-game player build accepts such a header (tools/player_constants.py).
+    try:
+        budget = av_config.ResourceBudget(**(hardware.get("resources") or {}))
+    except (TypeError, ValueError) as exc:
+        raise SystemExit(f"decision log has an invalid resource budget: {exc}")
+    av_config.apply_resource_budget(budget)
+    RESOURCE_BUDGET = budget
+    RING_SIZE_KB = av_config.RING_SIZE_KB
     geom = log.get("geom")
     if geom is None:
         geom = (video.get("cols"), video.get("rows"), video.get("cells"), video.get("tile"))
@@ -845,6 +858,13 @@ def run_stats(
                 np.int64,
             )
         )
+        if pattern_supply.frame0_output_split():
+            # A reduced Word-RAM budget passes frame 0 through the even
+            # reservation in several boot handoffs (pattern_supply).
+            over = over[over > 0]
+            print(f"  frame-0 O_LOADS {int(loads_bytes[0])}B in up to "
+                  f"{pattern_supply.frame0_output_handoffs(loads_bytes[0], caps[0])} "
+                  f"boot handoffs of {caps[0]}B")
         if over.size:
             frame = int(over[0])
             raise SystemExit(
@@ -1891,11 +1911,14 @@ def write_stream(
     # One reconstructed PCM chunk per sector lets the Sub write each chunk without
     # cross-sector staging. Offset 58 carries the RF5C164 frequency delta; offset
     # 60 tells the player how many BODY-arm sectors to queue before PCM starts.
+    # Below about 11 fps a chunk outgrows one sector and takes whole sectors;
+    # the header counts sectors (only the in-game player reads such chunks).
+    audio_chunk_sectors = -(-int(AUDIO_PCM) // SECTOR)
     audio_preload = b"".join(
-        source_pcm_chunks[i].ljust(SECTOR, b"\0")
+        source_pcm_chunks[i].ljust(audio_chunk_sectors * SECTOR, b"\0")
         for i in range(audio_prefetch_frames)
     )
-    audio_preload_sec = audio_prefetch_frames
+    audio_preload_sec = audio_prefetch_frames * audio_chunk_sectors
     # v4: 可変フレーム(5セクタ固定paddingを廃止=各frameは n_pay+n_ctrl セクタ)＋ vsync/コマ N。
     # CDレート累積器が実際のfpsを決める。Nは整数VBlank cadenceのヒントで、24fpsのN2を
     # 29.97fpsへ丸める指定ではない。AUDIOも実効fps由来。FRAME_SECTORS(=5)は最大スロット。
@@ -1907,7 +1930,11 @@ def write_stream(
     features = FEATURE_COLD_RUNS | FEATURE_DICBUF_INDEXED_RUNS
     if av_config.uses_vblank_cadence(FPS):
         features |= FEATURE_VBLANK_CADENCE
-    if supply_plan.enabled:
+    # An in-game stream always carries PSUP, even with empty WordBufs: its
+    # Word-RAM map comes from the cold cap and the exact O_LOADS peaks, and
+    # the in-game player plays the pattern-supply path only.
+    supply_header = supply_plan.enabled or not RESOURCE_BUDGET.is_default
+    if supply_header:
         features |= FEATURE_PATTERN_SUPPLY
     if any(struct.unpack_from(">H", block, 4)[0] & shadow_updates.LIST_TAG
            for block in blocks):
@@ -1936,7 +1963,19 @@ def write_stream(
     # inside the player image, not a header field.
     header += b"\0" * (SECTOR - len(header))
     header = bytearray(header)
-    if supply_plan.enabled:
+    if not RESOURCE_BUDGET.is_default:
+        # RSRC extension: the reduced resource budget the stream was encoded
+        # for. Only the in-game player build accepts it.
+        player_constants.RESOURCE_STRUCT.pack_into(
+            header, player_constants.RESOURCE_OFFSET,
+            player_constants.RESOURCE_MAGIC,
+            RESOURCE_BUDGET.prg_ring_kib,
+            RESOURCE_BUDGET.vram_pool_tiles,
+            RESOURCE_BUDGET.dic_patterns,
+            RESOURCE_BUDGET.word_ram_bank_kib,
+            RESOURCE_BUDGET.apply_kib,
+        )
+    if supply_header:
         player_constants.PATTERN_SUPPLY_STRUCT.pack_into(
             header, player_constants.PATTERN_SUPPLY_OFFSET,
             player_constants.PATTERN_SUPPLY_MAGIC,
@@ -1986,7 +2025,8 @@ def write_stream(
     with header_path.open("wb") as f:
         f.write(header_blob)
     constants_path = out_path.with_name("player_constants.inc")
-    player_constants.generate_include(header_path, constants_path)
+    player_constants.generate_include(
+        header_path, constants_path, ingame=not RESOURCE_BUDGET.is_default)
 
     body_arm = audio_preload + frame0_blk
     arm_sectors = len(body_arm) // SECTOR
@@ -2286,7 +2326,8 @@ def main(*, pack_resources=None):
     if inline_prg[0] < 0:
         raise SystemExit("pack: boot sidecar exceeds frame-0 Prg source count")
     wr0_peak, wr1_peak = pattern_supply.output_load_peaks(
-        inline_prg, packed_runs)
+        inline_prg, packed_runs,
+        include_frame0=not pattern_supply.frame0_output_split())
     packed_peaks = (wr0_peak.bytes, wr1_peak.bytes)
     frozen_peaks = (
         wordram_layout.wr0_load_bytes,
@@ -2561,6 +2602,12 @@ def main(*, pack_resources=None):
             f"rate_lead_peak/end={sc.get('rate_lead_peak', 0)}/"
             f"{sc.get('rate_lead_end', 0)})")
     sc, prefetch = control_prefetch.apply_to_schedule(sc, fps=FPS)
+    if (not RESOURCE_BUDGET.is_default
+            and prefetch.apply_peak_bytes > control_prefetch.apply_watermark()):
+        raise SystemExit(
+            f"pack: modeled APPLY peak {prefetch.apply_peak_bytes}B exceeds "
+            f"the {RESOURCE_BUDGET.apply_kib} KiB APPLY queue's "
+            f"{control_prefetch.apply_watermark()}B scheduled limit")
     print(
         f"  control prefetch: {prefetch.changed_slots} changed slots; "
         f"waits for two or more control sectors "
