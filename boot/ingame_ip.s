@@ -26,7 +26,13 @@
  *   +12 .w  host VDP register 7     /
  *   +14 .l  address of the level-6 jump-table long (BIOS: 0xFFFD08)
  *   +18 .w  flags: bit 0 = restore registers 1/2/4/7 before returning,
- *               bit 1 = keep the host's horizontal interrupt enabled
+ *               bit 1 = keep the host's horizontal interrupt enabled,
+ *               bit 2 = keep the host's screen up until frame 0's data
+ *               arrives, keeping the boot-VRAM records meanwhile in the
+ *               2M Word-RAM range +20/+24 lends (its contents are lost)
+ *   +20 .l  with bit 2: 2M Word-RAM byte address of the lent range
+ *               (a multiple of 4, below the movie's own area)
+ *   +24 .w  with bit 2: its length in 2M bytes
  * Return: d0.w status (0 = played, 0xBAD1 = the Sub refused the stream),
  *   d1.l frames published, d2.w frames published after their deadline,
  *   d3.w largest lateness in VBlanks, d4.w Sub slip recoveries,
@@ -170,6 +176,22 @@ ingame_main:
 	move.w	(a0)+, p_reg7
 	move.l	(a0)+, p_vint_slot
 	move.w	(a0)+, p_flags
+	btst	#2, p_flags+1
+	beq.s	1f
+	/* The lent range until the boot stage: sc_ptr = Main's view of it in
+	   the owned 1M bank (2M byte 2*o+2*bank = bank offset o), sc_left =
+	   the boot-VRAM records it can keep. */
+	move.l	(a0)+, d0
+	lsr.l	#1, d0
+	addi.l	#WORD_BANK, d0
+	move.l	d0, sc_ptr
+	moveq	#0, d0
+	move.w	(a0)+, d0
+	lsr.w	#1, d0
+	divu.w	#34, d0
+	move.w	d0, sc_left
+	move.w	#1, held			/* bit 0: the blank is still to come */
+1:
 	move.l	#-1, published
 	move.l	#-1, rec_done
 .if ROWS_BY_CELL
@@ -222,12 +244,13 @@ ingame_main:
 	movea.l	p_vint_slot, a1
 	move.l	(a1), host_vint
 	move.l	#vint_hook, (a1)
-	/* Frame -1: a black display while patterns are loaded. */
-	move.w	#JOB_BLANK, vjob
+	/* Frame -1: a black display while patterns are loaded; with flag bit 2
+	   only once frame 0's data arrives (release_hold). */
+	tst.w	held
+	bne.s	1f
+	moveq	#JOB_BLANK, d0
+	bsr	run_job
 1:
-	tst.w	vjob
-	bne.s	1b
-
 	move.w	#CMD_STREAM, (GA_COMCMD0).l
 boot_wait:
 	move.w	(GA_COMSTAT0).l, d0
@@ -242,27 +265,92 @@ boot_wait:
 	bra.s	boot_wait
 
 boot_stage:
-	/* Copy the optional boot-VRAM sidecar records in VBlanks. */
-	lea	BOOT_VRAM_DIR, a0
-	cmpi.l	#BOOT_VRAM_MAGIC, (a0)
-	bne.s	2f
+	/* The optional boot-VRAM sidecar: direct VRAM records, written in
+	   VBlanks before frame 0's patterns. */
+	lea	BOOT_VRAM_DIR+4, a0
+	cmpi.l	#BOOT_VRAM_MAGIC, -4(a0)
+	bne	2f
 	lea	sc_counts, a1
-	move.w	4(a0), (a1)+
-	move.w	6(a0), (a1)+
-	move.w	8(a0), (a1)+
+	moveq	#0, d0
+	moveq	#0, d1
+	moveq	#3-1, d2
+1:
+	move.w	(a0)+, d0
+	move.w	d0, (a1)+
+	add.l	d0, d1				/* d1 = records */
+	dbra	d2, 1b
 	clr.w	sc_region
+	tst.w	held
+	beq.s	3f
+	/* Flag bit 2: the host's screen is still up, so keep the records,
+	   packed, in the lent range and write them after the blank. Every
+	   frame-0 chunk comes in this same bank (PLAYER.md, Boot). */
+	moveq	#0, d0
+	move.w	sc_left, d0
+	cmp.l	d0, d1
+	bhi.s	4f				/* more than it holds: blank now */
+	movea.l	sc_ptr, a1
+	lea	sc_counts, a2
+	lea	BOOT_STAGE, a0
+	bsr	copy_region
+	lea	BOOT_STAGE+0x1000, a0
+	bsr	copy_region
+	lea	BOOT_STAGE+0x5000, a0
+	bsr	copy_region
+	move.w	d1, sc_counts			/* one region */
+	clr.l	sc_counts+2
+	move.w	d1, sc_left
+	bset	#1, held+1			/* bit 1: the records are still to come */
+	bra.s	2f
+4:
+	bsr	release_hold
+3:
 	move.l	#BOOT_STAGE, sc_ptr
 	move.w	sc_counts, sc_left
-	move.w	#JOB_SIDECAR, vjob
-1:
-	tst.w	vjob
-	bne.s	1b
+	moveq	#JOB_SIDECAR, d0
+	bsr	run_job
 2:
 	bsr	ack_stage
 	bra	boot_wait
 
+/* Copy (a2)+ boot-VRAM records (a slot word and 32 pattern bytes each) from
+   a0 to a1. */
+copy_region:
+	move.w	(a2)+, d0
+	mulu.w	#17, d0
+	bra.s	2f
+1:
+	move.w	(a0)+, (a1)+
+2:
+	dbra	d0, 1b
+	rts
+
+/* Flag bit 2: blank the host's screen, then write the kept boot-VRAM
+   records, before the first of frame 0's patterns. */
+release_hold:
+	bclr	#0, held+1
+	beq.s	1f
+	moveq	#JOB_BLANK, d0
+	bsr.s	run_job
+1:
+	bclr	#1, held+1
+	beq.s	1f
+	moveq	#JOB_SIDECAR, d0
+	bsr.s	run_job
+1:
+	rts
+
+/* Run VBlank job d0 and wait until it is done. */
+run_job:
+	move.w	d0, vjob
+1:
+	tst.w	vjob
+	bne.s	1b
+	rts
+
 boot_chunk:
 	/* One frame-0 O_LOADS chunk: transfer it, then give the bank back. */
+	bsr	release_hold
 	moveq	#0, d0
 	move.l	#WR0_LIMIT, d1
 	bsr	start_records
@@ -274,6 +362,7 @@ boot_chunk:
 
 boot_frame0:
 	/* The last chunk arrives with frame 0's control. */
+	bsr	release_hold
 	moveq	#0, d7
 	lea	shadow0, a2
 	bsr	apply_control
@@ -1233,6 +1322,7 @@ p_vint_slot:	.space 4
 p_flags:	.space 2
 host_vint:	.space 4
 host_sr:	.space 2
+held:		.space 2			/* flag bit 2: blank, records to come */
 vjob:		.space 2
 vb_count:	.space 2
 vb_tick0:	.space 2

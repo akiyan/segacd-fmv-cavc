@@ -4,15 +4,16 @@
  * A stand-in for a game that embeds the in-game player: it keeps its own
  * display (planes at 0xC000/0xE000, sprites at 0xF000, horizontal scroll at
  * 0xF400), its own level-6 frame counter and level-4 horizontal interrupt,
- * and its own data in the low 172 KiB of 2M Word RAM. It loads the in-game
- * Main module into Main RAM at INGAME_MAIN_BASE, asks its Sub program to
- * start the in-game Sub module, calls the Main module, and then checks what
- * the movie left behind:
+ * and its own data in the low 172 KiB of 2M Word RAM, whose top 12 KiB it
+ * lends to the movie (flag bit 2: its screen stays up until frame 0's data
+ * arrives). It loads the in-game Main module into Main RAM at
+ * INGAME_MAIN_BASE, asks its Sub program to start the in-game Sub module,
+ * calls the Main module, and then checks what the movie left behind:
  *
  *   row 2: status, frames, late frames, largest lateness, slips, desyncs
- *   row 3: Sub status, Sub slips, Word-RAM errors, VRAM errors (font and
- *          plane B), interrupt check (0 = both counters run again),
- *          play count
+ *   row 3: Sub status, Sub slips, Word-RAM errors (below the lent range),
+ *          VRAM errors (font and plane B), interrupt check (0 = both
+ *          counters run again), play count
  *
  * The host's horizontal interrupt fires three times a frame only to prove
  * that the movie hands it back; the movie masks it while it plays. The
@@ -56,13 +57,16 @@
 .endif
 .ifdef HOST_LOAD
 .equ LOAD_BUS_WORDS, 16			/* about 400 cycles of PRG-RAM reads */
-.equ MOVIE_FLAGS, 3			/* restore registers, keep this interrupt */
+.equ MOVIE_FLAGS, 7			/* restore registers, keep this interrupt, lend */
 .else
-.equ MOVIE_FLAGS, 1
+.equ MOVIE_FLAGS, 5			/* restore registers, lend */
 .endif
 
 .equ WORD_RAM, 0x00200000
 .equ HOST_WORD_BYTES, 176128		/* the game's script, tables and font */
+/* The top 12 KiB of it is lent to the movie (flag bit 2) and lost. */
+.equ HOST_LENT, HOST_WORD_BYTES-0x3000
+.equ HOST_LENT_BYTES, 0x3000
 .equ PLANE_A, 0xC000
 .equ PLANE_B, 0xE000
 .equ HSCROLL, 0xF400
@@ -216,7 +220,7 @@ check_after_movie:
 	bra.s	4f
 2:
 	lea	WORD_RAM, a0
-	move.l	#HOST_WORD_BYTES/2-1, d1
+	move.l	#HOST_LENT/2-1, d1		/* all but the lent range */
 	moveq	#0, d0
 3:
 	move.w	d0, d2
@@ -521,7 +525,9 @@ movie_params:
 	.word	REG4
 	.word	REG7
 	.long	EXVEC_LEVEL6
-	.word	MOVIE_FLAGS		/* restore the display registers (+ keep H-int) */
+	.word	MOVIE_FLAGS		/* restore the display registers (+ keep H-int), lend */
+	.long	HOST_LENT		/* 2M Word RAM the movie may use until frame 0 */
+	.word	HOST_LENT_BYTES
 dbgfont:
 	.incbin	"dbgfont.bin"
 	.align	2
