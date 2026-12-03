@@ -24,7 +24,7 @@ reuse = false
 emit_decisions = true
 
 [encoder]
-# At cap 240 frames 16-31 split their loads into 127-181 VBlank pattern
+# At cap 240 frames 16-30 split their loads into 127-181 VBlank pattern
 # transfers, so the picture fell up to 55 VBlanks behind frame 1 and its
 # sound, with 3-4 Sub slips. Cap 192 sends fewer patterns a frame for a
 # little more Miss.
