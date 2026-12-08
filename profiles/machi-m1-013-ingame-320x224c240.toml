@@ -12,6 +12,13 @@ duration = "1.000000"
 # The Saturn's 320-dot mode uses the same 6.7 MHz dot clock as H40, so its
 # pixels already have the 32:35 aspect; the AVI only carries a 1:1 default.
 sar = "32:35"
+# The port played this movie's sound 11.1 dB under the Saturn's in the game
+# (machi M1 0x4e06, 2026-12-08: the hit's energy and its loudest 0.1 s alike):
+# one PCM channel at full envelope is 12.7 dB under BlastEm's full scale. The
+# mono mix peaks at -14.2 dBFS, so the gain needs no limiter (-3.1 dBFS after
+# it). The volume filter stands alone: after aformat=channel_layouts=mono, the
+# AVI's two channels of unknown layout came out 3 dB louder still.
+audio_filter = "volume=11.1dB"
 
 [video]
 width = 320
