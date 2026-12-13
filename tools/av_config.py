@@ -691,6 +691,40 @@ def audio_frame_layout(fps):
 # measured run-aware VBlank budget replaces the approximation.
 SCROLL_SINGLETON_COLD_FRACTION = 0.30
 
+# --- Run-aware per-frame transfer budget (optional, [encoder].transfer_lines) ---
+# The in-game Main module transfers pattern runs only inside its VBlank hook
+# (72 stopwatch ticks, about 35 lines, from the hook's entry); it has no
+# active-period windows. Fitted on BlastEm VDP traces of an in-game 320x224
+# 15 fps stream (4,551 pattern-only VBlanks): the lines from the hook's entry
+# to the last pattern write are 0.0100 per DMA word plus 0.341 per run plus
+# 1.52. A frame whose cold patterns lie in many short runs therefore needs
+# far more blank time than its pattern count suggests: 240 patterns in 165
+# runs took about 94 lines, the most a 4-VBlank in-game frame delivered on
+# time. With transfer_lines set, the encoder caps each frame's cold patterns
+# so that TRANSFER_WORD_LINES * 16 * patterns + TRANSFER_RUN_LINES * runs
+# stays within it (runs estimated from the allocator before the decisions,
+# then charged as realized; an overrun is carried into the next frame).
+TRANSFER_WORD_LINES = 0.0100
+TRANSFER_RUN_LINES = 0.341
+
+
+def transfer_lines():
+    """Return the profile's per-frame transfer budget in lines, or None."""
+    raw = os.environ.get("CBRSIM_TRANSFER_LINES", "").strip()
+    if not raw:
+        return None
+    value = float(raw)
+    if not value > 0:
+        raise ValueError(f"transfer_lines must be positive, got {raw!r}")
+    return value
+
+
+def transfer_lines_cost(patterns, runs):
+    """Blank lines the in-game Main needs for one frame's cold transfer."""
+    return (TRANSFER_WORD_LINES * 16 * int(patterns)
+            + TRANSFER_RUN_LINES * int(runs))
+
+
 # --- Per-frame cold cap supplied by the encode profile ---
 # A profile supplies either one scalar cap ("225") or, for a multi-interval
 # VBlank cadence such as 24 fps, one cap per display interval ("2:170,3:250"

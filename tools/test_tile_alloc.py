@@ -9,8 +9,40 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tile_alloc import FrameTransitionGuard, TileAllocator
+from tile_alloc import FrameTransitionGuard, TileAllocator, count_slot_runs
 import av_config
+
+
+class ColdRunProfileTests(unittest.TestCase):
+    def test_profile_matches_the_runs_of_the_real_placement(self):
+        # Frame 1 replaces two of every three cells and uses up the free
+        # slots, so frame 2's clock hand meets pairs of free slots between the
+        # slots the preceding display still protects. The estimate must count
+        # the runs place_frame then makes, in ascending payload order.
+        pool, cells = 40, 24
+        for count in (1, 2, 5, 16):
+            with self.subTest(count=count):
+                alloc = TileAllocator(cells, pool)
+                alloc.place_frame([(c, b"a%d" % c) for c in range(cells)], 0)
+                alloc.place_frame(
+                    [(c, b"b%d" % c) for c in range(cells) if c % 3], 1)
+                self.assertEqual(alloc.free, [])
+                profile = alloc.cold_run_profile(2, count)
+                placed = alloc.place_frame(
+                    [(c, b"c%d" % c) for c in range(count)], 2)
+                cold = sorted(slot for slot, is_cold in placed if is_cold)
+                self.assertEqual(alloc.tearing, 0)
+                self.assertEqual(len(cold), count)
+                self.assertEqual(len(profile), count + 1)
+                self.assertEqual(profile[count], count_slot_runs(cold))
+                self.assertGreater(profile[count], count // 3)
+
+    def test_profile_does_not_change_the_allocator(self):
+        alloc = TileAllocator(8, 16)
+        alloc.place_frame([(c, b"k%d" % c) for c in range(8)], 0)
+        before = alloc.state_digest()
+        alloc.cold_run_profile(1, 12)
+        self.assertEqual(alloc.state_digest(), before)
 
 
 class TileAllocatorPrefetchTests(unittest.TestCase):

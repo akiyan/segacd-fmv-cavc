@@ -418,6 +418,67 @@ class TileAllocator:
         self._prev_protect[ps] = True
         self.final_pattern_loads = 0
 
+    def cold_run_profile(self, frame_idx, limit):
+        """Estimate the cold-slot runs of the frame about to be decided.
+
+        Returns ``runs`` with ``runs[k]`` the number of consecutive-slot runs
+        that ``k`` cold placements (``k = 0..limit``, fewer if the pool runs
+        out) would make if ``place_frame`` allocated them now, without changing
+        any state.  It follows ``_alloc_slot_contig``: free slots first in pop
+        order, then speculative prefetch pins in clock-hand order, then the
+        ordinary clock-hand scan of unreferenced slots outside the preceding
+        display (the final-VBlank tail may reclaim those).  This frame's reuse
+        protection is unknown before its decisions, so the estimate treats
+        every such slot as available; a protected reuse slot can only split a
+        real run further, and the encoder charges the realized runs after
+        allocation.  A slot is placed at most once.
+        """
+        limit = max(0, int(limit))
+        pool = self.POOL
+        prev = np.zeros(pool, bool)
+        shown = self.prev_slot[self.prev_slot >= 0]
+        prev[shown] = True
+        unref = self.slot_refs == 0
+        mandatory = np.logical_and(
+            self.slot_pin_mandatory, self.slot_pin_until >= frame_idx)
+        tail = np.arange(pool) >= av_config.FINAL_VBLANK_SLOT
+        speculative = (unref & ~prev & (self.slot_pin_until >= frame_idx)
+                       & ~self.slot_pin_mandatory)
+        ordinary = unref & (~prev | tail) & ~mandatory
+        order = []
+        taken = np.zeros(pool, bool)
+        for slot in reversed(self.free):
+            if len(order) >= limit:
+                break
+            order.append(int(slot))
+            taken[slot] = True
+        hand = int(self.hand)
+        if len(order) < limit and self.pinned_count:
+            cyclic = (np.arange(pool) + hand) % pool
+            for slot in cyclic[speculative[cyclic] & ~taken[cyclic]]:
+                if len(order) >= limit:
+                    break
+                order.append(int(slot))
+                taken[slot] = True
+                hand = (int(slot) + 1) % pool
+        if len(order) < limit:
+            cyclic = (np.arange(pool) + hand) % pool
+            for slot in cyclic[ordinary[cyclic] & ~taken[cyclic]]:
+                if len(order) >= limit:
+                    break
+                order.append(int(slot))
+                taken[slot] = True
+        # Payload follows ascending physical slots (cold_transfer_order), so a
+        # run is a maximal block of consecutive slots in the placed set; the
+        # pool wrap is not consecutive (slot_runs).
+        runs = [0]
+        placed = np.zeros(pool + 2, bool)          # index slot + 1, padded
+        for slot in order:
+            joins = int(placed[slot]) + int(placed[slot + 2])
+            placed[slot + 1] = True
+            runs.append(runs[-1] + 1 - joins)
+        return runs
+
     def _cold_slot_available(self, slot):
         return (slot < av_config.FINAL_VBLANK_SLOT or self.final_pattern_limit is None
                 or self.final_pattern_loads < self.final_pattern_limit)
