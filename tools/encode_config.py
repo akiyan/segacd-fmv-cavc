@@ -63,6 +63,7 @@ ENV_MAP = {
     ("output", "emit_decisions"): "CBRSIM_EMIT_DEC",
     ("encoder", "raw_prefetch"): "CBRSIM_RAW_PREFETCH",
     ("encoder", "cold_cap"): "CBRSIM_COLD_CAP",
+    ("encoder", "transfer_lines"): "CBRSIM_TRANSFER_LINES",
     ("encoder", "cram_quality_priority_search_frames"):
         "CBRSIM_CRAM_QUALITY_PRIORITY_SEARCH_FRAMES",
     ("palette", "algorithm"): "CBRSIM_PAL_ALGO",
@@ -443,6 +444,13 @@ def load_profile(path: str | os.PathLike[str]) -> EncodeProfile:
         raise ValueError(
             f"{profile_path}: encoder.cold_cap {cold_ceiling} exceeds "
             f"the {resources.vram_pool_tiles}-tile resident pool")
+    transfer = data["encoder"].get("transfer_lines")
+    if transfer is not None and (
+            isinstance(transfer, bool)
+            or not isinstance(transfer, (int, float)) or not transfer > 0):
+        raise ValueError(
+            f"{profile_path}: encoder.transfer_lines must be a positive number "
+            "of blank lines per frame")
     cram_priority_search_frames = data.get(
         "encoder", {}).get("cram_quality_priority_search_frames")
     if cram_priority_search_frames is not None:

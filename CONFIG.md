@@ -274,6 +274,28 @@ allocation and requires realized cold to remain within each frame's own cap.
 Frame 0 is exempt because the untimed BODY arm installs it before timed
 playback.
 
+### Run-aware transfer budget
+
+`[encoder].transfer_lines` (optional, a positive number) caps each timed
+frame's cold patterns by the blank time the in-game Main module needs to send
+them, not by their count alone. That module transfers pattern runs only inside
+its VBlank hook, with no active-period windows, so a frame whose cold slots
+lie in many short runs needs far more blank time than a frame of the same
+pattern count in long runs. The cost model, fitted on BlastEm VDP traces of an
+in-game 320x224 15 fps stream, is `0.0100` blank lines per DMA word plus
+`0.341` per run (`av_config.TRANSFER_WORD_LINES`, `TRANSFER_RUN_LINES`); a
+pattern is 16 words. Before a frame's decisions the encoder estimates the runs
+from the shared allocator's free and unprotected slots
+(`TileAllocator.cold_run_profile`), lowers the frame's cold and Prg limits to
+the largest count that fits the budget (never under the mandatory fade and
+scroll-guard reserve), lets speculative prefetch take only the lines the
+visible runs leave, then charges the realized runs; an overrun is deducted
+from the next frame's budget. The sim prints the realized maximum, the number
+of frames whose limit the budget lowered and the frames over budget. The
+cold cap still applies. Unset, nothing changes; the key is part of the encode
+identity. A 4-VBlank in-game frame at 320x224 delivered up to about 94 lines
+on time, so 85 leaves about a tenth in hand.
+
 ## Scroll adoption
 
 Hardware-scroll adoption is fully automatic: there is no profile key and no
@@ -606,7 +628,7 @@ tmp/<profile>/
 | `[source.preprocess]` | optional `auto_range` | Whole-movie automatic black/white dynamic-range expansion after extraction. |
 | `[video]` | `width`, `height`, `fit`, optional `active_tiles`, `resize_filter`, `master_denoise`, `output_dither`, `master_filter`, `raw_filter` | Sega raster and aspect-aware preprocessing. |
 | `[output]` | `directory`, `emit_decisions`, optional `reuse` | Human-readable requested sim identity, decision-log output, and decoded-input reuse. Sim bytes use a deterministic direct workspace path. |
-| `[encoder]` | required `cold_cap`; optional `raw_prefetch`, `cram_quality_priority_search_frames` | Qualified cold cap, timed raw prefetch, and the non-negative CRAM-risk search length. |
+| `[encoder]` | required `cold_cap`; optional `raw_prefetch`, `cram_quality_priority_search_frames`, `transfer_lines` | Qualified cold cap, timed raw prefetch, the non-negative CRAM-risk search length, and the run-aware per-frame transfer budget in blank lines. |
 | `[palette]` | `algorithm` | Palette selector. |
 | `[resources]` | optional `prg_ring_kib`, `vram_pool_tiles`, `dic_patterns`, `word_ram_bank_kib`, `apply_kib` | Reduced physical resource budget; see [Resource budget](#resource-budget). Played by the in-game player build only. |
 | `[multipart]` | optional `parts` | Default part count (integer 1..64) for `tools/multipart.py`; CLI `--parts N` takes precedence. |
@@ -967,6 +989,23 @@ simとpackerは `tools/tile_alloc.py` を共有します。packerは固定済み
 realized coldが各フレーム自身のcap内にあることを要求します。frame 0はtimed playback前に
 untimed BODY armが構築するため対象外です。
 
+### Run-aware転送予算
+
+`[encoder].transfer_lines`（optional、正の数）は、各timed frameのcold patternを数だけで
+なく、in-game Main moduleがそれを送るのに要するblank時間で制限します。このmoduleは
+pattern runをVBlank hookの中でだけ転送し、active-period windowを持たないため、cold slotが
+多数の短いrunに分かれたframeは、同じpattern数で長いrunのframeよりはるかに多くのblank時間を
+要します。in-game 320x224・15 fpsのstreamのBlastEm VDP traceで当てはめたcost modelは、
+DMA wordあたり`0.0100` blank line、runあたり`0.341`（`av_config.TRANSFER_WORD_LINES`、
+`TRANSFER_RUN_LINES`）で、1 patternは16 wordです。encoderはframeの決定前に、共有allocatorの
+空き・非保護slotからrun数を見積もり（`TileAllocator.cold_run_profile`）、予算に収まる最大数まで
+そのframeのcold・Prg上限を下げ（必須のfade・scroll guardの予約は下回らない）、speculative
+prefetchにはvisible runの残したlineだけを使わせ、realized runで課金します。超過分は次のframeの
+予算から差し引きます。simはrealizedの最大、予算で上限を下げたframe数、予算超過のframe数を
+表示します。cold capも引き続き適用されます。未指定なら何も変わらず、keyはencode identityに
+含まれます。320x224のin-game 4-VBlank frameは約94 lineまで遅れずに届いたので、85で約1割の
+余裕になります。
+
 ## Scroll採用
 
 Hardware-scroll採用は完全自動です。profile keyもsourceのtime range指定もありません。
@@ -1277,7 +1316,7 @@ tmp/<profile>/
 | `[source.preprocess]` | optional `auto_range` | 展開後に動画全編で判定する黒/白dynamic-range自動拡張。 |
 | `[video]` | `width`, `height`, `fit`, optional `active_tiles`, `resize_filter`, `master_denoise`, `output_dither`, `master_filter`, `raw_filter` | Sega rasterとaspect-aware preprocessing。 |
 | `[output]` | `directory`, `emit_decisions`, optional `reuse` | human-readableなsim要求identity、decision-log output、decoded-input reuse。sim byteはdeterministicなworkspace実体pathを直接使う。 |
-| `[encoder]` | 必須`cold_cap`、optional `raw_prefetch`、`cram_quality_priority_search_frames` | 認定済みcold cap、timed raw prefetch、非負のCRAM-risk search長。 |
+| `[encoder]` | 必須`cold_cap`、optional `raw_prefetch`、`cram_quality_priority_search_frames`、`transfer_lines` | 認定済みcold cap、timed raw prefetch、非負のCRAM-risk search長、blank line単位のrun-aware per-frame転送予算。 |
 | `[palette]` | `algorithm` | palette selector。 |
 | `[resources]` | optional `prg_ring_kib`、`vram_pool_tiles`、`dic_patterns`、`word_ram_bank_kib`、`apply_kib` | 減らした物理resource budget。[Resource budget](#resource-budget-1)を参照。in-game player buildだけが再生する。 |
 | `[multipart]` | optional `parts` | `tools/multipart.py`の分割数の既定値（1..64の整数）。CLIの`--parts N`を優先する。 |

@@ -319,6 +319,9 @@ MAX_COLD = av_config.cold_cap(_COLD_CAP_REQUEST)
 # each frame the cap of its own VBlank slot; MAX_COLD stays the reservation
 # ceiling for layout/envelope sizing.
 COLD_CAP_SPEC = av_config.cold_cap_spec(_COLD_CAP_REQUEST)
+# Optional run-aware transfer budget ([encoder].transfer_lines; av_config):
+# per-frame blank lines for the in-game Main's VBlank-only pattern transfer.
+TRANSFER_LINES = av_config.transfer_lines()
 MAX_RUN_CONTROL_BYTES = stream_schedule.max_run_control_reservation(
     MAX_COLD, ACTIVE_TILES)
 # Boot VRAM prefetch uses otherwise-unused frame-0 HEADER/staging capacity and
@@ -1482,6 +1485,10 @@ def main(demoted_fade_anchors=frozenset(), arrays=None):
         av_config.frame_cold_caps(n, FPS, _COLD_CAP_REQUEST), np.int64)
     print(f"  cold cap={COLD_CAP_SPEC} (ceiling {MAX_COLD}): profile; "
           f"fps={FPS:g}")
+    if TRANSFER_LINES is not None:
+        print(f"  transfer budget={TRANSFER_LINES:g} lines/frame: "
+              f"{av_config.TRANSFER_WORD_LINES:g}/word + "
+              f"{av_config.TRANSFER_RUN_LINES:g}/run (profile)")
 
     # The source WAV remains the packer's input.  Analysis must instead audition
     # the exact stream reconstructed by the Sub CPU and quantized for RF5C164.
@@ -1922,6 +1929,9 @@ def main(demoted_fade_anchors=frozenset(), arrays=None):
     transfer_tiles_log = []    # pack/player照合用: cold pattern tile数
     final_tiles_log = []       # bounded final-VBlank-only pattern tail
     transfer_runs_log = []     # pack/player照合用: packed cold-run record数
+    transfer_lines_log = []    # run-aware transfer cost (av_config.transfer_lines_cost)
+    transfer_debt = 0.0        # lines a frame overran its transfer budget, charged to the next
+    transfer_clamped = 0       # frames whose cold limit the transfer budget lowered
     supply_sources_log = []    # per-frame update-aligned Prg/Wr/Dic source codes
     ring_per_log = []          # resolved cells/entries/cold flags for ring planning
     ring_prefetch_log = []     # resolved physical prefetch records for ring planning
@@ -3078,6 +3088,28 @@ def main(demoted_fade_anchors=frozenset(), arrays=None):
             )
             frame_max_cold = min(frame_max_cold, scroll_cold_ceiling)
             frame_max_prg = min(frame_max_prg, scroll_cold_ceiling)
+        transfer_budget = None
+        if TRANSFER_LINES is not None and i > 0:
+            # The in-game Main sends a frame's cold runs in VBlanks only: cap
+            # the patterns so their estimated runs fit the remaining budget,
+            # never under the mandatory fade/guard reserve.
+            transfer_budget = TRANSFER_LINES - transfer_debt
+            runs_at = alloc.cold_run_profile(i, frame_max_cold)
+            transfer_ceiling = frame_max_cold
+            for k in range(1, len(runs_at)):
+                if av_config.transfer_lines_cost(
+                        k, runs_at[k]) > transfer_budget:
+                    transfer_ceiling = k - 1
+                    break
+            transfer_ceiling = max(
+                transfer_ceiling,
+                frame_fade_prefetch_patterns
+                + (len(scroll_state.guard_cells)
+                   if scroll_state is not None else 0))
+            if transfer_ceiling < frame_max_cold:
+                transfer_clamped += 1
+            frame_max_cold = min(frame_max_cold, transfer_ceiling)
+            frame_max_prg = min(frame_max_prg, transfer_ceiling)
         frame_control_block_limit = int(
             physical_frame_limit.control_block_bytes)
         visible_frame_max_cold = max(
@@ -4204,6 +4236,18 @@ def main(demoted_fade_anchors=frozenset(), arrays=None):
                 body_room,
                 control_room,
             )
+            if transfer_budget is not None and not mandatory:
+                # Speculative loads take only the transfer lines the visible
+                # runs leave, at one run more.
+                visible_slots = sorted(
+                    int(placements[index][0]) for index in transfer_order)
+                visible_lines = av_config.transfer_lines_cost(
+                    len(visible_slots),
+                    tile_alloc.count_slot_runs(visible_slots))
+                spare = (transfer_budget - visible_lines
+                         - av_config.TRANSFER_RUN_LINES)
+                capacity = min(capacity, max(0, int(
+                    spare // (av_config.TRANSFER_WORD_LINES * 16))))
             if capacity >= minimum_batch:
                 for deadline, requests in request_groups:
                     deadline_keys = {
@@ -4348,6 +4392,12 @@ def main(demoted_fade_anchors=frozenset(), arrays=None):
                 f"frame {i}: physical cold tiles={dma_tiles} exceed "
                 f"construction limit {frame_max_cold}")
         transfer_tiles_log.append(dma_tiles)
+        frame_transfer_lines = av_config.transfer_lines_cost(
+            dma_tiles, dma_runs)
+        transfer_lines_log.append(frame_transfer_lines)
+        if TRANSFER_LINES is not None and i > 0:
+            transfer_debt = max(
+                0.0, transfer_debt + frame_transfer_lines - TRANSFER_LINES)
         final_tiles_log.append(sum(
             slot >= av_config.FINAL_VBLANK_SLOT for slot in dma_slots))
         transfer_runs_log.append(dma_runs)
@@ -4763,6 +4813,15 @@ def main(demoted_fade_anchors=frozenset(), arrays=None):
                 f"disp_cell1={cc}({100.0 * cc / seen:.1f}%)")
         return f"{kind}: total={tot} " + " ".join(parts)
 
+    if len(transfer_lines_log) > 1:
+        timed_lines = np.asarray(transfer_lines_log[1:], float)
+        message = (f"transfer lines: max {timed_lines.max():.1f}, "
+                   f"p99 {np.percentile(timed_lines, 99):.1f} per frame")
+        if TRANSFER_LINES is not None:
+            message += (f"; budget {TRANSFER_LINES:g}: lowered the cold limit "
+                        f"of {transfer_clamped} frames, "
+                        f"{int((timed_lines > TRANSFER_LINES).sum())} frames over")
+        print(message, flush=True)
     print(f"coldlife {_cl_line('raw')}", flush=True)
     print(f"coldlife {_cl_line('buf')}", flush=True)
 
