@@ -35,6 +35,14 @@
 
 .equ GA_COMCMD0, 0x00A12010
 .equ GA_COMCMD1, 0x00A12012
+.equ GA_COMCMD2, 0x00A12014
+/* SKIP_START: Start on pad 1 ends the movie at its next frame exchange (a host
+   that hands the console over for one movie, as a game's opening does). Main
+   reads the pad once per movie frame in its frame loop, raises SKIP_REQUEST in
+   COMCMD2 and the Sub ends the stream at the next CMD_SWAP as at its last frame. */
+.equ PAD1_DATA, 0x00A10003
+.equ PAD1_CTRL, 0x00A10009
+.equ SKIP_REQUEST, 0x534B
 .equ GA_COMSTAT0, 0x00A12020
 .equ GA_COMSTAT1, 0x00A12022
 .equ GA_COMSTAT2, 0x00A12024
@@ -371,6 +379,12 @@ ip_entry:
 	move.w	(a0)+, (a1)+
 	dbra	d0, 1b
 .endif
+.ifdef SKIP_START
+	clr.w	(GA_COMCMD2).l
+	clr.w	skip_sent
+	move.b	#0x40, (PAD1_CTRL).l		/* TH is an output */
+	move.b	#0x40, (PAD1_DATA).l
+.endif
 
 	/* Real hardware powers up the Z80, PSG and YM2612 undefined; an unheld
 	   Z80 executes garbage RAM and can drive constant noise over PCM
@@ -609,6 +623,9 @@ play_loop:
 1:
 	move.w	#1, started
 	bsr	build_frame
+.ifdef SKIP_START
+	bsr	poll_skip
+.endif
 	tst.l	frame_no			/* one CMD_STREAM edge starts video time + PCM */
 	bne.s	1f
 	bsr	start_playback
@@ -620,6 +637,10 @@ play_loop:
 /* Movie end: hold the final picture, then blank it before reloading. */
 movie_end_md:
 .ifdef MULTIPART
+.ifdef SKIP_START
+	clr.w	(GA_COMCMD2).l
+	move.w	#0x8134, (VDP_CTRL).l		/* display off: the host takes over from black */
+.endif
 	/* Execute outside the IP image which the loader will replace. */
 	jmp	0x00FF8880.l
 .endif
@@ -666,7 +687,30 @@ clear_nt_stage:
 	dbra	d1, 1b
 	rts
 
+.ifdef SKIP_START
+/* Once per movie frame: Start (pad 1, active low in the TH=0 read) asks the Sub
+   to end the stream at the next exchange. Only the request is made here; the
+   frame exchange and the end path stay as at the movie's last frame. */
+poll_skip:
+	tst.w	skip_sent
+	bne.s	1f
+	move.b	#0x00, (PAD1_DATA).l
+	nop
+	nop
+	move.b	(PAD1_DATA).l, d0
+	move.b	#0x40, (PAD1_DATA).l
+	btst	#5, d0
+	bne.s	1f
+	move.w	#SKIP_REQUEST, (GA_COMCMD2).l
+	move.w	#1, skip_sent
+1:
+	rts
+.endif
+
 .ifdef MULTIPART
+.ifndef MULTIPART_RETURN_BYTES
+.equ MULTIPART_RETURN_BYTES, 0x5000	/* the multipart loader's image */
+.endif
 /* Main owns only the handed-over bank, until its final copy ACK. */
 multipart_restore:
 	move.w	#1, (GA_COMCMD1).l
@@ -675,7 +719,7 @@ multipart_restore:
 	bne.s	1b
 	lea	PROBE_BANK.l, a0
 	lea	0x00FF0000.l, a1
-	move.w	#(0x5000/2)-1, d0
+	move.w	#(MULTIPART_RETURN_BYTES/2)-1, d0
 2:
 	move.w	(a0)+, (a1)+
 	dbra	d0, 2b
@@ -2878,6 +2922,10 @@ started:
 	.space 2
 swap_request_pending:
 	.space 2				/* CMD_SWAP is asserted; finish it at the next loop head */
+.ifdef SKIP_START
+skip_sent:
+	.space 2				/* SKIP_REQUEST is in COMCMD2 */
+.endif
 n_runs:
 	.space 2
 frame_type:
