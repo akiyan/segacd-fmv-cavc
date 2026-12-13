@@ -1,0 +1,41 @@
+schema_version = 5
+
+# Machi (product disc 1) movie 050, the CHUN SOFT logo at power-on (MENU.SNB
+# 0x153 MOVIE_PLAY 50), for in-game playback in the Mega CD port's title
+# screens: full 320x224 at the native 15 fps, cold cap 240 as the demo's logo
+# movie 011. The source is a Duck TrueMotion 1 AVI (100 frames) with IMA ADPCM
+# stereo 44.1 kHz audio; the encoder turns it into the player's 22.05 kHz mono
+# ADPCM.
+[source]
+path = "assets/machi_prod_050.avi"
+fps = "15"
+duration = "6.666667"
+# The Saturn's 320-dot mode uses the same 6.7 MHz dot clock as H40, so its
+# pixels already have the 32:35 aspect; the AVI only carries a 1:1 default.
+sar = "32:35"
+
+[video]
+width = 320
+height = 224
+fit = "pad"
+master_denoise = false
+
+[output]
+directory = "tmpfs/machi_prod_050_ingame_H40_320x224_c240/sim"
+reuse = false
+emit_decisions = true
+
+[encoder]
+cold_cap = 240
+
+[palette]
+algorithm = "mosaic-gm"
+
+[resources]
+# The in-game player's share of the 256 KiB PRG-RAM loan after its Sub
+# module, ADPCM tables, decode buffer, pending WordBuf sectors and APPLY.
+prg_ring_kib = 218
+vram_pool_tiles = 1279
+dic_patterns = 0
+word_ram_bank_kib = 40
+apply_kib = 16
