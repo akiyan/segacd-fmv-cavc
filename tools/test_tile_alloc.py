@@ -73,6 +73,23 @@ class TileAllocatorPrefetchTests(unittest.TestCase):
         self.assertNotEqual(result[0][0], fade_slot)
         self.assertEqual(cache_slot, result[0][0])
 
+    def test_mandatory_pin_release_keeps_the_preceding_display(self) -> None:
+        # Every free slot is a mandatory fade pin. Cell 0 moves onto the pin F,
+        # leaving the pinned A unreferenced but still on the preceding display;
+        # cell 1's new key must take the undisplayed pin G, not A's slot.
+        alloc = TileAllocator(2, 4)
+        alloc.place_frame([(0, b"A"), (1, b"B")], 0)
+        shown = alloc.key_slot[b"A"]
+        alloc.prefetch(b"A", 0, 5, mandatory=True)
+        alloc.prefetch(b"F", 0, 5, mandatory=True)
+        spare, _cold = alloc.prefetch(b"G", 0, 5, mandatory=True)
+
+        placed = alloc.place_frame([(0, b"F"), (1, b"C")], 1)
+
+        self.assertEqual(placed[1], (spare, True))
+        self.assertEqual(alloc.key_slot[b"A"], shown)
+        self.assertEqual(alloc.tearing, 0)
+
     def test_resident_key_can_be_upgraded_to_a_mandatory_pin(self) -> None:
         alloc = TileAllocator(1, 3)
         shown_slot = alloc.place_frame([(0, b"fade")], 0)[0][0]
