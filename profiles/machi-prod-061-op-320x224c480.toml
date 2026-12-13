@@ -1,0 +1,45 @@
+schema_version = 5
+
+# Machi (product disc 1) movie 061, the opening (P1.SNB 0x168 MOVIE_PLAY 61),
+# for the Mega CD port's hand-off: the game gives the whole console to the
+# standalone player for the opening and takes it back at its end, or when
+# Start skips it (the Saturn's opening stops on Start). So the movie has the
+# standalone player's map and machi-op.toml's qualified cold cap 480, its range
+# expansion and palette. The picture is the letterboxed band machi-op.toml
+# crops (rows 38..181), kept in the full 320x224 frame with the bars filled with
+# black, as the in-game profiles do: at 320x144 the automatic scroll adoption
+# takes two windows (frames 113-139 and 142-165) and their allocation fails
+# the packer's preceding-display check (frame 144, slot 258). The source is the
+# disc's own Duck TrueMotion 1 AVI (machi_op.mp4 is an H.264 transcode of it),
+# its IMA ADPCM stereo 44.1 kHz audio at the source level.
+
+[source]
+path = "assets/machi_prod_061.avi"
+fps = "15"
+duration = "152.866667"
+# The Saturn's 320-dot mode uses the same 6.7 MHz dot clock as H40, so its
+# pixels already have the 32:35 aspect; the AVI only carries a 1:1 default.
+sar = "32:35"
+
+[source.preprocess]
+# As machi-op.toml: the source's black sits at level 8 and its white at 239.
+auto_range = true
+
+[video]
+width = 320
+height = 224
+fit = "pad"
+master_denoise = false
+master_filter = "setsar=1,drawbox=x=0:y=0:w=320:h=38:color=black:t=fill,drawbox=x=0:y=182:w=320:h=42:color=black:t=fill"
+raw_filter = "setsar=1,drawbox=x=0:y=0:w=320:h=38:color=black:t=fill,drawbox=x=0:y=182:w=320:h=42:color=black:t=fill"
+
+[output]
+directory = "tmpfs/machi_prod_061_op_H40_320x224_c480/sim"
+reuse = false
+emit_decisions = true
+
+[encoder]
+cold_cap = 480
+
+[palette]
+algorithm = "mosaic-gm"
