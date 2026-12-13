@@ -157,6 +157,7 @@
 .equ MEMMODE,     SUB_GA_BASE+0x0002
 .equ COMCMD0,     SUB_GA_BASE+0x0010
 .equ COMCMD1,     SUB_GA_BASE+0x0012
+.equ COMCMD2,     SUB_GA_BASE+0x0014	/* SKIP_START: Main's skip request */
 .equ COMSTAT0,    SUB_GA_BASE+0x0020
 .equ COMSTAT1,    SUB_GA_BASE+0x0022
 .equ COMSTAT2,    SUB_GA_BASE+0x0024
@@ -1218,6 +1219,10 @@ stream_loop:
 	bsr	pump_poll_core			/* MD待ち中だけCDを吸い上げ(溢れ防止) */
 	bra	3b
 5:
+.ifdef SKIP_START
+	cmpi.w	#0x534B, (COMCMD2).l		/* Start: this exchange ends the movie */
+	beq	movie_end
+.endif
 	bchg	#0, (MEMMODE+1).l
 	bsr	swap_settle
 .ifdef INCLUDE_WORDBUF_RING
