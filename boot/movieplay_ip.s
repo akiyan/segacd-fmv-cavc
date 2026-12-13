@@ -639,6 +639,10 @@ movie_end_md:
 .ifdef MULTIPART
 .ifdef SKIP_START
 	clr.w	(GA_COMCMD2).l
+	tst.w	skip_sent
+	bne.s	1f
+	bsr	host_fade_out			/* the movie's own end fades out; Start cuts to black */
+1:
 	move.w	#0x8134, (VDP_CTRL).l		/* display off: the host takes over from black */
 .endif
 	/* Execute outside the IP image which the loader will replace. */
@@ -688,6 +692,55 @@ clear_nt_stage:
 	rts
 
 .ifdef SKIP_START
+/* At the movie's own end, before the host takes over: the last frame's colours go
+   down one level a component every 8 VBlanks, black in 56 (a game's opening
+   fades its last frame out so, as the Saturn's BG_FADE_OUT t=30 does). */
+host_fade_out:
+	lea	-128(sp), sp
+	move.l	#0x00000020, (VDP_CTRL).l	/* CRAM read from 0 */
+	movea.l	sp, a0
+	moveq	#63, d0
+1:
+	move.w	(VDP_DATA).l, (a0)+
+	dbra	d0, 1b
+	moveq	#6, d3
+2:
+	moveq	#6, d2
+3:
+	bsr	wait_vblank
+	dbra	d2, 3b
+	movea.l	sp, a0
+	moveq	#63, d0
+4:
+	move.w	(a0), d1
+	move.w	d1, d4
+	andi.w	#0x000E, d4
+	beq.s	5f
+	subq.w	#2, d1
+5:
+	move.w	d1, d4
+	andi.w	#0x00E0, d4
+	beq.s	6f
+	subi.w	#0x0020, d1
+6:
+	move.w	d1, d4
+	andi.w	#0x0E00, d4
+	beq.s	7f
+	subi.w	#0x0200, d1
+7:
+	move.w	d1, (a0)+
+	dbra	d0, 4b
+	bsr	wait_vb_start
+	move.l	#0xC0000000, (VDP_CTRL).l
+	movea.l	sp, a0
+	moveq	#63, d0
+8:
+	move.w	(a0)+, (VDP_DATA).l
+	dbra	d0, 8b
+	dbra	d3, 2b
+	lea	128(sp), sp
+	rts
+
 /* Once per movie frame: Start (pad 1, active low in the TH=0 read) asks the Sub
    to end the stream at the next exchange. Only the request is made here; the
    frame exchange and the end path stay as at the movie's last frame. */
@@ -2280,6 +2333,9 @@ startup_update_prg:
 	/* d0.w = four hexadecimal preload digits. DEBUG uses the top Window row;
 	   release writes the single movie NT directly while playback is stopped. */
 startup_write_hex:
+.ifdef QUIET_STARTUP
+	rts					/* a host's black screen stays plain while it loads */
+.endif
 	movem.l	d0-d2/d4, -(sp)
 	move.w	d0, d4
 	.ifdef DEBUG
