@@ -281,10 +281,10 @@ frame's cold patterns by the blank time the in-game Main module needs to send
 them, not by their count alone. That module transfers pattern runs only inside
 its VBlank hook, with no active-period windows, so a frame whose cold slots
 lie in many short runs needs far more blank time than a frame of the same
-pattern count in long runs. The cost model, fitted on BlastEm VDP traces of an
-in-game 320x224 15 fps stream, is `0.0100` blank lines per DMA word plus
-`0.341` per run (`av_config.TRANSFER_WORD_LINES`, `TRANSFER_RUN_LINES`); a
-pattern is 16 words. Before a frame's decisions the encoder estimates the runs
+pattern count in long runs (each Word-RAM run is a DMA followed by a CPU repair
+of its first word). The cost model, fitted on BlastEm VDP traces of an in-game
+320x224 15 fps stream, is `0.0100` blank lines per DMA word plus `0.691` per run
+(`av_config.TRANSFER_WORD_LINES`, `TRANSFER_RUN_LINES`); a pattern is 16 words. Before a frame's decisions the encoder estimates the runs
 from the shared allocator's free and unprotected slots
 (`TileAllocator.cold_run_profile`), lowers the frame's cold and Prg limits to
 the largest count that fits the budget (never under the mandatory fade and
@@ -293,8 +293,9 @@ visible runs leave, then charges the realized runs; an overrun is deducted
 from the next frame's budget. The sim prints the realized maximum, the number
 of frames whose limit the budget lowered and the frames over budget. The
 cold cap still applies. Unset, nothing changes; the key is part of the encode
-identity. A 4-VBlank in-game frame at 320x224 delivered up to about 94 lines
-on time, so 85 leaves about a tenth in hand.
+identity. In that stream's 4-VBlank frames, every frame up to 114 such lines was
+published on time and every frame from 132 lines fell behind; 105 leaves a
+margin.
 
 ## Scroll adoption
 
@@ -995,16 +996,16 @@ untimed BODY armが構築するため対象外です。
 なく、in-game Main moduleがそれを送るのに要するblank時間で制限します。このmoduleは
 pattern runをVBlank hookの中でだけ転送し、active-period windowを持たないため、cold slotが
 多数の短いrunに分かれたframeは、同じpattern数で長いrunのframeよりはるかに多くのblank時間を
-要します。in-game 320x224・15 fpsのstreamのBlastEm VDP traceで当てはめたcost modelは、
-DMA wordあたり`0.0100` blank line、runあたり`0.341`（`av_config.TRANSFER_WORD_LINES`、
-`TRANSFER_RUN_LINES`）で、1 patternは16 wordです。encoderはframeの決定前に、共有allocatorの
+要します（Word-RAMのrunはDMAのあとに先頭wordのCPU補修が続きます）。in-game 320x224・15 fpsの
+streamのBlastEm VDP traceで当てはめたcost modelは、DMA wordあたり`0.0100` blank line、runあたり
+`0.691`（`av_config.TRANSFER_WORD_LINES`、`TRANSFER_RUN_LINES`）で、1 patternは16 wordです。encoderはframeの決定前に、共有allocatorの
 空き・非保護slotからrun数を見積もり（`TileAllocator.cold_run_profile`）、予算に収まる最大数まで
 そのframeのcold・Prg上限を下げ（必須のfade・scroll guardの予約は下回らない）、speculative
 prefetchにはvisible runの残したlineだけを使わせ、realized runで課金します。超過分は次のframeの
 予算から差し引きます。simはrealizedの最大、予算で上限を下げたframe数、予算超過のframe数を
 表示します。cold capも引き続き適用されます。未指定なら何も変わらず、keyはencode identityに
-含まれます。320x224のin-game 4-VBlank frameは約94 lineまで遅れずに届いたので、85で約1割の
-余裕になります。
+含まれます。そのstreamの4-VBlank frameでは、114 lineまでのframeはすべて期限内に表示され、132 line
+以上のframeはすべて遅れたので、105で余裕を持たせます。
 
 ## Scroll採用
 

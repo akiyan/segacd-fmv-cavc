@@ -1384,10 +1384,10 @@
 # p159: reject stale finite-read prefixes and clear the scroll plane on replay.
 # e196: reserve the first scroll control's guard edge independently of its
 #       ordinary anchor's geometry state.
-date=20261129
+date=20261213
 # e197: reduce infeasible control-sector reservations before projecting Prg limits.
 # e200: restore cold-only admission and allocation.
-e=204
+e=205
 # p160: blank the movie plane before replay boot-sidecar VRAM writes.
 # p161: repay fixed-cadence display debt without accumulating reader/audio lag.
 # p162: admit shorter fixed intervals only when the whole frame fits one blank.
@@ -1427,3 +1427,7 @@ p=182
 # p182: in-game Main module: name-table rows need not be whole bitmap bytes,
 #       so windows such as 288x200 (36 columns) play; the test host can replay
 #       a measured music interrupt per VBlank.
+# e205: an optional run-aware per-frame transfer budget ([encoder].transfer_lines)
+#       caps cold patterns by the in-game Main's VBlank-only run cost; the
+#       allocator's mandatory-pin release no longer takes a slot the preceding
+#       display still shows (it could overwrite a visible pattern mid-transfer).

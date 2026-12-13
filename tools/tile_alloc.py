@@ -550,7 +550,13 @@ class TileAllocator:
                 self.hand = (self.hand + 1) % self.POOL
                 if not self._cold_slot_available(s):
                     continue
+                # Like the ordinary scan, never take a slot the preceding
+                # display still shows (outside the final-VBlank tail): a
+                # mandatory pin whose cell has just moved off it is still on
+                # screen until this frame's name table goes live.
                 if self.slot_refs[s] == 0 and \
+                   (not self._prev_protect[s]
+                    or s >= av_config.FINAL_VBLANK_SLOT) and \
                    (self._tfp is None or not self._tfp[s]) and \
                    self.slot_pin_mandatory[s] and \
                    self.slot_pin_until[s] >= frame_idx:
