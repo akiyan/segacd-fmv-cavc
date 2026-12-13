@@ -335,6 +335,11 @@ SKIP_START ?= 0
 ifeq ($(SKIP_START),1)
 ASFLAGS += --defsym SKIP_START=1
 endif
+# QUIET_STARTUP=1: no preload digits on the startup screen (a host's hand-off loads in plain black).
+QUIET_STARTUP ?= 0
+ifeq ($(QUIET_STARTUP),1)
+ASFLAGS += --defsym QUIET_STARTUP=1
+endif
 ifeq ($(MULTIPART),1)
 ifneq ($(PLAYER_SPECIALIZE),1)
 $(error multipart requires PLAYER_SPECIALIZE=1)

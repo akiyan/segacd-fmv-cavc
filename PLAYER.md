@@ -491,7 +491,11 @@ per movie frame in its frame loop, after building the frame (Start is bit 5 of
 the TH=0 read, active low), and raises `0x534B` in COMCMD2. The Sub checks
 COMCMD2 when Main's next `CMD_SWAP` arrives and ends the stream at that
 exchange as at the last frame. Main also turns the display off before its
-restore stub runs, so the host takes over from black.
+restore stub runs, so the host takes over from black. At the movie's own end
+(not a skip) Main first fades the last frame out: every colour component goes
+down one level each 8 VBlanks, black after 56. `QUIET_STARTUP=1` leaves the
+startup screen without its preload digits, so the host's black stays plain
+while the player loads.
 
 ## In-game player
 
@@ -1419,7 +1423,9 @@ return routineはhostのものです。hostのprogramをSub側のbankに置い�
 `SKIP_START`では、pad 1のStartでmovieを途中で終えます。Mainはframe loopでframeを作ったあと、
 movieの1 frameに1回padを読み（StartはTH=0の読みのbit 5、active low）、COMCMD2に`0x534B`を立てます。
 Subは次の`CMD_SWAP`が来たときにCOMCMD2を見て、そのexchangeを最後のframeと同じくstreamの終わりに
-します。Mainはrestore stubの前に表示を消すので、hostは黒から引き継ぎます。
+します。Mainはrestore stubの前に表示を消すので、hostは黒から引き継ぎます。movie自身の終わり（skipでは
+ない）では、Mainはまず最後のframeをfade outします。色の各成分を8 VBlankごとに1段下げ、56で黒です。
+`QUIET_STARTUP=1`はstartup画面のpreloadの数字を出さず、playerの読み込み中もhostの黒のままにします。
 
 ## In-game player
 
