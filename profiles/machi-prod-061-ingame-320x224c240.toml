@@ -1,0 +1,51 @@
+schema_version = 5
+
+# Machi (product disc 1) movie 061, the opening (P1.SNB 0x168 MOVIE_PLAY 61,
+# the first item the title shows when left alone), for in-game playback in the
+# Mega CD port: the whole 320x224 frame at the native 15 fps, cold cap 240 as
+# most in-game movies, within the in-game player's reduced [resources]. The
+# picture is the letterboxed band machi-op.toml crops (rows 38..181); here the
+# bars stay in the frame, filled with black so that their near-black edge
+# bleed costs no patterns, and the band sits on screen where the Saturn shows
+# it. The source is the disc's Duck TrueMotion 1 AVI (2,293 frames) with IMA
+# ADPCM stereo 44.1 kHz audio, encoded to the player's 22.05 kHz mono ADPCM at
+# the source level (no loudness change).
+[source]
+path = "assets/machi_prod_061.avi"
+fps = "15"
+duration = "152.866667"
+# The Saturn's 320-dot mode uses the same 6.7 MHz dot clock as H40, so its
+# pixels already have the 32:35 aspect; the AVI only carries a 1:1 default.
+sar = "32:35"
+
+[source.preprocess]
+# As machi-op.toml: the source's black sits at level 8 and its white at 239.
+auto_range = true
+
+[video]
+width = 320
+height = 224
+fit = "pad"
+master_denoise = false
+master_filter = "setsar=1,drawbox=x=0:y=0:w=320:h=38:color=black:t=fill,drawbox=x=0:y=182:w=320:h=42:color=black:t=fill"
+raw_filter = "setsar=1,drawbox=x=0:y=0:w=320:h=38:color=black:t=fill,drawbox=x=0:y=182:w=320:h=42:color=black:t=fill"
+
+[output]
+directory = "tmpfs/machi_prod_061_ingame_H40_320x224_c240/sim"
+reuse = false
+emit_decisions = true
+
+[encoder]
+cold_cap = 240
+
+[palette]
+algorithm = "mosaic-gm"
+
+[resources]
+# The in-game player's share of the 256 KiB PRG-RAM loan after its Sub
+# module, ADPCM tables, decode buffer, pending WordBuf sectors and APPLY.
+prg_ring_kib = 218
+vram_pool_tiles = 1279
+dic_patterns = 0
+word_ram_bank_kib = 40
+apply_kib = 16
