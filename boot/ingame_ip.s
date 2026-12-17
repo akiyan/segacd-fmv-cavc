@@ -265,6 +265,11 @@ ingame_main:
 	moveq	#JOB_BLANK, d0
 	bsr	run_job
 1:
+	/* COMCMD1 is the acknowledgement Sub polls in the boot-stage and frame-0
+	   chunk handoffs, and the host may have left anything there (a 32-bit
+	   LBA's high word for its own Sub program). Sub reads it only after
+	   CMD_STREAM, so clearing it first makes every handoff wait for ack_stage. */
+	move.w	#0, (GA_COMCMD1).l
 	move.w	#CMD_STREAM, (GA_COMCMD0).l
 boot_wait:
 	move.w	(GA_COMSTAT0).l, d0
