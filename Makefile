@@ -444,8 +444,11 @@ INGAME_SUBBUS_LOAD ?= 0
 # one `lines` row per VBlank, busy from line 36.
 INGAME_HOST_LOAD ?= 0
 INGAME_HOST_LOAD_TRACE ?=
-INGAME_VARIANT := $(if $(filter 1,$(INGAME_PROFILE)),_profile$(if $(filter-out 0,$(INGAME_SUBBUS_LOAD)),_subbus$(INGAME_SUBBUS_LOAD)))$(if $(filter-out 0,$(INGAME_HOST_LOAD)),_load$(INGAME_HOST_LOAD))$(if $(INGAME_HOST_LOAD_TRACE),_trace)
-INGAME_HOST_FLAGS := $(if $(filter-out 0,$(INGAME_HOST_LOAD)),--defsym HOST_LOAD_LINES=$(INGAME_HOST_LOAD))$(if $(INGAME_HOST_LOAD_TRACE), --defsym HOST_LOAD_TRACE=1)
+# INGAME_HOST_STALE_ACK=1 makes the host leave 1 in 0xA12012 before each call,
+# as a game that passed a 32-bit LBA through 0xA12012..0xA12015 does.
+INGAME_HOST_STALE_ACK ?= 0
+INGAME_VARIANT := $(if $(filter 1,$(INGAME_PROFILE)),_profile$(if $(filter-out 0,$(INGAME_SUBBUS_LOAD)),_subbus$(INGAME_SUBBUS_LOAD)))$(if $(filter-out 0,$(INGAME_HOST_LOAD)),_load$(INGAME_HOST_LOAD))$(if $(INGAME_HOST_LOAD_TRACE),_trace)$(if $(filter 1,$(INGAME_HOST_STALE_ACK)),_staleack)
+INGAME_HOST_FLAGS := $(if $(filter-out 0,$(INGAME_HOST_LOAD)),--defsym HOST_LOAD_LINES=$(INGAME_HOST_LOAD))$(if $(INGAME_HOST_LOAD_TRACE), --defsym HOST_LOAD_TRACE=1)$(if $(filter 1,$(INGAME_HOST_STALE_ACK)), --defsym HOST_STALE_ACK=1)
 INGAME_MAIN_FLAGS := $(if $(filter 1,$(INGAME_PROFILE)),--defsym IDLE_PROFILE=1 $(if $(filter-out 0,$(INGAME_SUBBUS_LOAD)),--defsym SUBBUS_LOAD=$(INGAME_SUBBUS_LOAD)))
 INGAME_BUILD_DIR := $(MOVIEPLAY_TMP_DIR)/ingame$(INGAME_VARIANT)
 INGAME_HOST_TABLE := $(if $(INGAME_HOST_LOAD_TRACE),$(INGAME_BUILD_DIR)/host_load.bin)

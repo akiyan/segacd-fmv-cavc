@@ -511,7 +511,11 @@ handoffs on `0xA12012`; Sub reports on `0xA12020` (`STAT_BOOT_STAGE`
 `0x8001`, `STAT_READY` `0x8003`, `STAT_END` `0x8004`, `STAT_F0_CHUNK`
 `0x8005`, `STAT_FAIL` `0x80FF`). The movie owns `0xA12010..0xA12013` and
 `0xA12020..0xA12025` during the call; Sub clears `0xA12022/24` and Main
-leaves `0xA12010` zero on return. Other comm words are not touched.
+leaves `0xA12010` and `0xA12012` zero on return. Other comm words are not
+touched. Before the call the game may leave any value in `0xA12012`, for
+example the high word of a 32-bit LBA it handed its own Sub program through
+`0xA12012..0xA12015`: Main clears this word, Sub's acknowledgement, before it
+writes `CMD_STREAM`, and Sub does not read it before `CMD_STREAM` arrives.
 
 ### Ownership during the call
 
@@ -641,6 +645,10 @@ keeps it running (flag bit 1): once per frame it busy-waits N lines from line
 bus and reads PRG-RAM for about 400 cycles. A third row then shows its runs,
 runs that ended in the vertical blank, preempted runs, the latest end line and
 the largest overrun in lines.
+
+Built with `INGAME_HOST_STALE_ACK=1` (CONFIG.md), the host writes 1 to
+`0xA12012` before each call, as a game that passed a 32-bit LBA through
+`0xA12012..0xA12015` would leave it; every play must still pass.
 
 ## Startup and Per-Frame CPU Sequence
 
@@ -1408,8 +1416,11 @@ cadence、DicBufなし、scroll windowなしのstreamだけで、それ以外は
 Subは`0xA12020`で報告します（`STAT_BOOT_STAGE` `0x8001`、`STAT_READY` `0x8003`、
 `STAT_END` `0x8004`、`STAT_F0_CHUNK` `0x8005`、`STAT_FAIL` `0x80FF`）。呼び出しの
 間movieは`0xA12010..0xA12013`と`0xA12020..0xA12025`を所有し、戻るときSubは
-`0xA12022/24`を0にし、Mainは`0xA12010`を0のままにします。ほかのcomm wordには
-触れません。
+`0xA12022/24`を0にし、Mainは`0xA12010`と`0xA12012`を0のままにします。ほかの
+comm wordには触れません。gameは呼び出しの前に`0xA12012`へどんな値を残しても
+かまいません（たとえば`0xA12012..0xA12015`で自分のSub programに渡した32-bitの
+LBAの上位word）。Mainは`CMD_STREAM`を書く前に、Subの確認wordであるこのwordを0にし、
+Subは`CMD_STREAM`が来るまでこのwordを読みません。
 
 ### 呼び出し中の所有
 
@@ -1525,6 +1536,10 @@ buildすると、horizontal interruptがgameのmusic driverの代わりになり
 line 36からtraceのそのVBlankのline数だけ忙しく回り、続けて約400 cycle Sub busを
 保持してPRG-RAMを読みます。3行目にその実行回数、vertical blankで終わった回数、
 割り込まれた回数、最も遅い終了line、超過の最大line数を表示します。
+
+`INGAME_HOST_STALE_ACK=1`（CONFIG.md）でbuildすると、hostは呼び出しのたびに前もって
+`0xA12012`へ1を書きます。`0xA12012..0xA12015`で32-bitのLBAを渡したgameが残す値です。
+それでもすべての再生が通らなければなりません。
 
 ## StartupとframeごとのCPU sequence
 
