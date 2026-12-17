@@ -32,6 +32,11 @@
  * (flag bit 1). Row 4 then shows, for the play: load runs, runs that ended
  * in the vertical blank, runs that took over two lines longer than asked
  * (preempted), the latest end line, and the largest extra lines.
+ *
+ * Built with HOST_STALE_ACK, the host leaves 1 in 0xA12012 before each call,
+ * as a game does that handed its own Sub program a 32-bit LBA of 65536 or
+ * more through 0xA12012..0xA12015. The movie owns that word during the call
+ * and must not take the leftover for its acknowledgement.
  */
 	.include "sub_boot.inc"
 
@@ -43,6 +48,7 @@
 .equ GA_HINT_VECTOR, 0x00A12006
 .equ GA_MEMMODE, 0x00A12002
 .equ GA_COMCMD0, 0x00A12010
+.equ GA_COMCMD1, 0x00A12012
 .equ GA_COMSTAT0, 0x00A12020
 .equ GA_COMSTAT1, 0x00A12022
 .equ GA_COMSTAT2, 0x00A12024
@@ -190,6 +196,9 @@ play_again:
 	clr.w	(a2)+
 	clr.w	load_index
 	move.w	#1, load_counting
+.endif
+.ifdef HOST_STALE_ACK
+	move.w	#1, (GA_COMCMD1).l		/* a leftover LBA high word */
 .endif
 	jsr	(a1)
 .ifdef HOST_LOAD
