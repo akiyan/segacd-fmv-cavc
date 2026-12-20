@@ -2307,10 +2307,7 @@ def main(*, pack_resources=None):
     packed_tiles, packed_runs = run_stats(
         per, supply_plan.sources, inline_prefetch_per,
         supply_plan.dic_indices, transfer_orders, boot_sidecar,
-        loads_caps=(
-            wordram_layout.wr0_load_bytes,
-            wordram_layout.wr1_load_bytes,
-        ),
+        loads_caps=wordram_layout.load_capacities,
         word_capacities=(
             wordram_layout.wr0_patterns,
             wordram_layout.wr1_patterns,

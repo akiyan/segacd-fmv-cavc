@@ -602,7 +602,9 @@ full chunk Sub hands the bank to Main and posts `STAT_F0_CHUNK`; Main
 transfers the records in VBlanks, acknowledges on `0xA12012`, and Sub takes
 the bank back for the next chunk. The last chunk travels with frame 0's
 control in the ordinary `STAT_READY` handoff. Each record is the ordinary
-22-byte `O_LOADS` v2 record with its inline payload.
+22-byte `O_LOADS` v2 record with its inline payload. The even `[O_LOADS,
+WordBuf)` span is at least large enough for a full-grid frame 0 to pass in six
+chunks, even when the timed even frames load next to nothing (a still scene).
 
 ### Main module
 
@@ -1527,7 +1529,9 @@ Subはそれぞれが`[O_LOADS, WordBuf)`を満たすchunkに分けて書きま�
 Subはbankを渡して`STAT_F0_CHUNK`を出し、MainはrecordをVBlankで転送して
 `0xA12012`で確認し、Subは次のchunkのためにbankを取り戻します。最後のchunkは
 frame 0のcontrolと一緒に通常の`STAT_READY` handoffで渡ります。各recordはinline
-payloadを伴う通常の22 byteの`O_LOADS` v2 recordです。
+payloadを伴う通常の22 byteの`O_LOADS` v2 recordです。偶数の`[O_LOADS, WordBuf)`は、
+計時された偶数frameがほとんど何も読み込まないとき（静止した場面）でも、全画面のframe 0を
+6回のchunkで渡せる大きさを下回りません。
 
 ### Main module
 

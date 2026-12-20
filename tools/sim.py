@@ -5026,10 +5026,7 @@ def main(demoted_fade_anchors=frozenset(), arrays=None):
             # handoff. Nothing consumes it yet; pack refuses such a budget.
             frame0_bytes = pattern_supply.output_load_bytes(
                 int(peak_prg[0]), int(peak_runs[0]))
-            reservation = (
-                wordram_layout.wr0_offset
-                - pattern_supply.word_ram_bank_base()
-                - pattern_supply.OUTPUT_HEADER_BYTES)
+            reservation = wordram_layout.load_capacities[0]
             frame0_output = {
                 "bytes": int(frame0_bytes),
                 "reservation_bytes": int(reservation),
