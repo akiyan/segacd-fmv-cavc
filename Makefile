@@ -330,6 +330,16 @@ MAIN_CODEGEN ?= 1
 # the generic runtime-header reference player used in A/B diagnostics.
 PLAYER_SPECIALIZE ?= 1
 MULTIPART ?= 0
+# SKIP_START=1: Start ends the movie at its next frame exchange (PLAYER.md, Host hand-off).
+SKIP_START ?= 0
+ifeq ($(SKIP_START),1)
+ASFLAGS += --defsym SKIP_START=1
+endif
+# QUIET_STARTUP=1: no preload digits on the startup screen (a host's hand-off loads in plain black).
+QUIET_STARTUP ?= 0
+ifeq ($(QUIET_STARTUP),1)
+ASFLAGS += --defsym QUIET_STARTUP=1
+endif
 ifeq ($(MULTIPART),1)
 ifneq ($(PLAYER_SPECIALIZE),1)
 $(error multipart requires PLAYER_SPECIALIZE=1)

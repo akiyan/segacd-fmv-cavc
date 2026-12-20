@@ -458,6 +458,45 @@ its own palette and pattern state. There is a loading pause, no menu, and no
 before starting the timed suffix, and the first frame-1 control proves service
 before PCM starts, independently for every part.
 
+## Host hand-off
+
+A host program, such as a game whose opening should play at the standalone
+player's quality, can hand the whole console to the player for one movie and
+take it back. It builds the movie's multipart modules
+(`make movieplay-module CONFIG=... MULTIPART=1`, optionally `SKIP_START=1`)
+with a `multipart_player.inc` in the module build directory that defines
+`MULTIPART_RETURN_ENTRY` (the host's entry) and `MULTIPART_RETURN_BYTES` (how
+much the restore stub copies; 0x5000, the multipart loader's image, when not
+defined), and does the multipart loader's part itself:
+
+- Sub: write the HEADER and BODY extents (LBA, sectors, each a long) at
+  `0x07F30`, point the BIOS INT2 and user calls (`0x5F36`, `0x5F3C`) at a
+  permanent `rts` at `0x07F64`, install a return routine at `0x0D680` (at most
+  384 bytes), copy the Sub module to `0x6000` by its exact length, set COMSTAT0
+  to `0x8007` and jump to `multipart_player_entry`.
+- Main: copy the Main module to `0xFF0000` from code outside it, clear COMCMD0,
+  wait for COMSTAT0 `0x8007` and jump to `ip_entry`.
+
+At the movie's end the Sub stops PCM and jumps to `0x0D680`; Main jumps to its
+restore stub at `0xFF8880`, which sets COMCMD1, waits for COMSTAT0 `0x8006`,
+copies `MULTIPART_RETURN_BYTES` from its 1M Word RAM bank (`0x200000`) to
+`0xFF0000`, clears COMCMD1 and jumps to `MULTIPART_RETURN_ENTRY`. The return
+routine is the host's: it puts the host's program into the Sub-owned bank,
+swaps the bank, sets `0x8006` and restores its own Sub side. `M-FREE` above
+the restore stub stays the host's through the movie (a game keeps its saved
+state there).
+
+With `SKIP_START`, Start on pad 1 ends the movie early. Main reads the pad once
+per movie frame in its frame loop, after building the frame (Start is bit 5 of
+the TH=0 read, active low), and raises `0x534B` in COMCMD2. The Sub checks
+COMCMD2 when Main's next `CMD_SWAP` arrives and ends the stream at that
+exchange as at the last frame. Main also turns the display off before its
+restore stub runs, so the host takes over from black. At the movie's own end
+(not a skip) Main first fades the last frame out: every colour component goes
+down one level each 8 VBlanks, black after 56. `QUIET_STARTUP=1` leaves the
+startup screen without its preload digits, so the host's black stays plain
+while the player loads.
+
 ## In-game player
 
 A game can play a CAVC movie between its own scenes with the in-game build:
@@ -567,7 +606,9 @@ full chunk Sub hands the bank to Main and posts `STAT_F0_CHUNK`; Main
 transfers the records in VBlanks, acknowledges on `0xA12012`, and Sub takes
 the bank back for the next chunk. The last chunk travels with frame 0's
 control in the ordinary `STAT_READY` handoff. Each record is the ordinary
-22-byte `O_LOADS` v2 record with its inline payload.
+22-byte `O_LOADS` v2 record with its inline payload. The even `[O_LOADS,
+WordBuf)` span is at least large enough for a full-grid frame 0 to pass in six
+chunks, even when the timed even frames load next to nothing (a still scene).
 
 ### Main module
 
@@ -1366,6 +1407,36 @@ loaderを読み直してから次のpartを選び、最後からpart 1へ戻り�
 表示してからtimed suffixを開始し、最初のframe-1 controlで配送を確認してからPCMを
 開始します。
 
+## Host hand-off
+
+openingを単独playerの品質で流したいgameのようなhost programは、1本のmovieのあいだだけconsole全体を
+playerに渡し、終わったら取り戻せます。hostはmovieのmultipart module
+（`make movieplay-module CONFIG=... MULTIPART=1`、必要なら`SKIP_START=1`）を、module build
+directoryの`multipart_player.inc`で`MULTIPART_RETURN_ENTRY`（hostの入口）と
+`MULTIPART_RETURN_BYTES`（restore stubが写す量。未定義ならmultipart loaderのimageの0x5000）を
+定義して作り、multipart loaderの役を自分で行います。
+
+- Sub：HEADERとBODYのextent（LBA、sector数、各long）を`0x07F30`に書き、BIOSのINT2とuser call
+  （`0x5F36`、`0x5F3C`）を`0x07F64`の常駐`rts`に向け、return routineを`0x0D680`（384 byte以内）に
+  置き、Sub moduleを正確な長さで`0x6000`へ写し、COMSTAT0を`0x8007`にして
+  `multipart_player_entry`へ飛びます。
+- Main：Main moduleをその外のcodeから`0xFF0000`へ写し、COMCMD0を0にし、COMSTAT0の`0x8007`を待って
+  `ip_entry`へ飛びます。
+
+movieの終わりにSubはPCMを止めて`0x0D680`へ飛びます。Mainは`0xFF8880`のrestore stubへ飛び、
+stubはCOMCMD1を立て、COMSTAT0の`0x8006`を待ち、1M Word RAM bank（`0x200000`）から
+`MULTIPART_RETURN_BYTES`を`0xFF0000`へ写し、COMCMD1を0にして`MULTIPART_RETURN_ENTRY`へ飛びます。
+return routineはhostのものです。hostのprogramをSub側のbankに置いてbankを切り替え、`0x8006`を立て、
+自分のSub側を戻します。restore stubより上の`M-FREE`はmovieのあいだもhostのものです（gameは保存する
+状態をそこに置きます）。
+
+`SKIP_START`では、pad 1のStartでmovieを途中で終えます。Mainはframe loopでframeを作ったあと、
+movieの1 frameに1回padを読み（StartはTH=0の読みのbit 5、active low）、COMCMD2に`0x534B`を立てます。
+Subは次の`CMD_SWAP`が来たときにCOMCMD2を見て、そのexchangeを最後のframeと同じくstreamの終わりに
+します。Mainはrestore stubの前に表示を消すので、hostは黒から引き継ぎます。movie自身の終わり（skipでは
+ない）では、Mainはまず最後のframeをfade outします。色の各成分を8 VBlankごとに1段下げ、56で黒です。
+`QUIET_STARTUP=1`はstartup画面のpreloadの数字を出さず、playerの読み込み中もhostの黒のままにします。
+
 ## In-game player
 
 gameは、in-game buildを使って自分の場面の合間にCAVC movieを再生できます。
@@ -1469,7 +1540,9 @@ Subはそれぞれが`[O_LOADS, WordBuf)`を満たすchunkに分けて書きま�
 Subはbankを渡して`STAT_F0_CHUNK`を出し、MainはrecordをVBlankで転送して
 `0xA12012`で確認し、Subは次のchunkのためにbankを取り戻します。最後のchunkは
 frame 0のcontrolと一緒に通常の`STAT_READY` handoffで渡ります。各recordはinline
-payloadを伴う通常の22 byteの`O_LOADS` v2 recordです。
+payloadを伴う通常の22 byteの`O_LOADS` v2 recordです。偶数の`[O_LOADS, WordBuf)`は、
+計時された偶数frameがほとんど何も読み込まないとき（静止した場面）でも、全画面のframe 0を
+6回のchunkで渡せる大きさを下回りません。
 
 ### Main module
 

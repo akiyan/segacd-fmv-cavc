@@ -104,6 +104,28 @@ def frame0_output_split() -> bool:
     return word_ram_bank_base() > 0
 
 
+# A split frame 0 travels through the even reservation, whose exact timed peak
+# can be almost nothing: a movie whose even frames load next to no patterns (a
+# still scene) left a 28-byte reservation that holds no record and pattern.
+# Under a split the reservation is therefore held at least large enough to pass
+# a full-grid frame 0 in this many handoffs, the most any reduced-budget movie
+# needed before the floor (6,332..9,372-byte reservations: 4 to 6 handoffs).
+FRAME0_MAX_HANDOFFS = 6
+
+
+def frame0_reservation_floor(cells: int) -> int:
+    """Return the O_LOADS bytes the even reservation keeps for frame 0.
+
+    Zero unless frame 0 is split (:func:`frame0_output_split`). Otherwise
+    enough that frame 0 as one Prg run over every cell, plus one continuation
+    record per handoff, goes through in :data:`FRAME0_MAX_HANDOFFS` handoffs.
+    """
+    if not frame0_output_split():
+        return 0
+    full = output_load_bytes(int(cells), 1)
+    return -(-full // FRAME0_MAX_HANDOFFS) + OUTPUT_RUN_RECORD_BYTES
+
+
 def frame0_output_handoffs(frame0_load_bytes: int, reservation_bytes: int) -> int:
     """Return the boot handoffs that pass frame 0 through one reservation.
 
@@ -148,6 +170,17 @@ class WordRamLayout:
     @property
     def routing_copy_longs(self) -> int:
         return self.routing_bytes // 4
+
+    @property
+    def load_capacities(self) -> tuple[int, int]:
+        """Return the bytes each parity's ``[O_LOADS, WordBuf)`` span holds.
+
+        At least that parity's exact peak (``wr0_load_bytes``/``wr1_load_bytes``);
+        the even span also carries a split frame 0, so it is at least
+        :func:`frame0_reservation_floor`.
+        """
+        start = word_ram_bank_base() + OUTPUT_HEADER_BYTES
+        return self.wr0_offset - start, self.wr1_offset - start
 
 
 @dataclass(frozen=True)
@@ -236,7 +269,8 @@ def word_ram_layout(
 
     Everything stays inside the resource budget's top of each bank. Under a
     reduced budget frame 0 is split (:func:`frame0_output_split`), so the
-    conservative even envelope is the timed one, like the odd envelope.
+    conservative even envelope is the timed one, like the odd envelope, and the
+    even span is at least :func:`frame0_reservation_floor`.
     """
     frames = int(frames)
     cells = int(cells)
@@ -275,8 +309,11 @@ def word_ram_layout(
         raise ValueError(
             "Word-RAM O_LOADS peaks must be non-negative: "
             f"Wr0={wr0_load_bytes} Wr1={wr1_load_bytes}")
+    # The even span also carries a split frame 0; ``wr0_load_bytes`` stays the
+    # exact timed peak, which pack recomputes and compares.
     wr0_offset = bank_base + _align_up(
-        OUTPUT_HEADER_BYTES + wr0_load_bytes, PATTERN_BYTES)
+        OUTPUT_HEADER_BYTES + max(wr0_load_bytes, frame0_reservation_floor(cells)),
+        PATTERN_BYTES)
     wr1_offset = bank_base + _align_up(
         OUTPUT_HEADER_BYTES + wr1_load_bytes, PATTERN_BYTES)
     if max(wr0_offset, wr1_offset) > status_offset:

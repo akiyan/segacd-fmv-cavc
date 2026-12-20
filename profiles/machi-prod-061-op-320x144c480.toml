@@ -1,0 +1,41 @@
+schema_version = 5
+
+# Machi (product disc 1) movie 061, the opening (P1.SNB 0x168 MOVIE_PLAY 61),
+# for the Mega CD port's hand-off: the game gives the whole console to the
+# standalone player for the opening and takes it back at its end, or when
+# Start skips it (the Saturn's opening stops on Start). So the movie has the
+# standalone player's map and the qualified settings of machi-op.toml: the
+# 320x144 picture band (rows 38..181), cold cap 480, the black and white range
+# expansion and the mosaic-gm palette. The source is the disc's own Duck
+# TrueMotion 1 AVI (machi_op.mp4 is an H.264 transcode of it), and its IMA
+# ADPCM stereo 44.1 kHz audio goes to the player's 22.05 kHz mono at the
+# source level (machi-op.toml raises it to a showcase loudness).
+[source]
+path = "assets/machi_prod_061.avi"
+fps = "15"
+duration = "152.866667"
+# The Saturn's 320-dot mode uses the same 6.7 MHz dot clock as H40, so its
+# pixels already have the 32:35 aspect; the AVI only carries a 1:1 default.
+sar = "32:35"
+
+[source.preprocess]
+auto_range = true
+
+[video]
+width = 320
+height = 144
+fit = "crop"
+master_denoise = false
+master_filter = "setsar=1,crop=320:144:0:38"
+raw_filter = "setsar=1,crop=320:144:0:38"
+
+[output]
+directory = "tmpfs/machi_prod_061_op_H40_320x144_c480/sim"
+reuse = false
+emit_decisions = true
+
+[encoder]
+cold_cap = 480
+
+[palette]
+algorithm = "mosaic-gm"

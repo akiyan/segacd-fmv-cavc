@@ -119,6 +119,34 @@ class PatternSupplyEncodingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exceed the 12288-byte"):
             supply.word_ram_layout(frames=193, cells=1120, cold_cap=320)
 
+    def test_split_frame0_keeps_an_even_reservation_for_a_still_movie(self):
+        # A still scene loads nothing on its timed even frames: the exact
+        # peak alone left a 28-byte reservation that carries no pattern.
+        default = av_config.RESOURCE_BUDGET
+        self.addCleanup(av_config.apply_resource_budget, default)
+        av_config.apply_resource_budget(
+            av_config.ResourceBudget(word_ram_bank_kib=40))
+        base = supply.word_ram_bank_base()
+        full = supply.output_load_bytes(1120, 1)
+
+        still = supply.word_ram_layout(
+            frames=90, cells=1120, cold_cap=192,
+            wr0_load_bytes=0, wr1_load_bytes=0)
+        reservation = still.load_capacities[0]
+        self.assertEqual(
+            reservation, still.wr0_offset - base - supply.OUTPUT_HEADER_BYTES)
+        self.assertLessEqual(
+            supply.frame0_output_handoffs(full, reservation),
+            supply.FRAME0_MAX_HANDOFFS)
+        self.assertEqual(still.wr0_load_bytes, 0)   # the exact peak pack compares
+
+        # A timed peak above the floor keeps its exact span (a 6,332-byte
+        # reservation, the smallest a reduced-budget movie had before).
+        busy = supply.word_ram_layout(
+            frames=90, cells=1120, cold_cap=192,
+            wr0_load_bytes=6_328, wr1_load_bytes=0)
+        self.assertEqual(busy.wr0_offset, base + 6_336)
+
     def test_exact_output_peaks_reclaim_sector_rounded_wordbuf_space(self):
         layout = supply.word_ram_layout(
             frames=6576,
