@@ -567,7 +567,7 @@ writes `CMD_STREAM`, and Sub does not read it before `CMD_STREAM` arrives.
 | VDP registers | 0 (horizontal interrupt off), 1, 2 and 4 (both planes on the movie table), 7, 15, 19–23 | the rest; 11 (full-screen scroll), 12 (H40) and 16 (64x32 planes) must already be set |
 | Main interrupts | mask `0x2500` (`0x2300` with flag bit 1); the level-6 target is the movie's hook, which does every VDP write inside the blank | the gate array's horizontal-interrupt vector (`0xA12006`), never written. A kept horizontal interrupt must leave the VDP and the movie's comm words alone and end before the blank, where the hook preempts it |
 | Sub interrupts | mask `0x2000` and gate-array enables `0x3C` (BIOS CDC/CDD service) | its interrupt vectors; mask and `0xFF8033` are restored |
-| Sound | RF5C164 channel 0 and wave RAM `0x0000..0x7FFF` (22.05 kHz ADPCM); all channels are keyed off at the end | Z80, YM2612 and PSG are not touched |
+| Sound | RF5C164 channel 0 (with `PCM_GAIN` above 255, as many more channels from 1 up as it needs, all on the same ring) and wave RAM `0x0000..0x7FFF` (22.05 kHz ADPCM); all channels are keyed off at the end | Z80, YM2612 and PSG are not touched |
 | Drive | BIOS reads of the two files; stopped on return | sectors of `BODY.DAT` can remain in the CDC buffer after STOP: the game's next read must check each sector's header (MSF) and drop strays, as the test host does |
 
 On return the movie leaves VDP register 15 at 2, its last palette in CRAM,
@@ -1504,7 +1504,7 @@ Subは`CMD_STREAM`が来るまでこのwordを読みません。
 | VDP register | 0（horizontal interrupt off）、1、2と4（両planeをmovie tableへ）、7、15、19〜23 | 残り。11（全画面scroll）、12（H40）、16（64x32 plane）は設定済みであること |
 | Main割り込み | mask `0x2500`（flag bit 1なら`0x2300`）。level-6の飛び先はmovieのhookで、VDPへの書き込みはすべてblank内で行う | gate arrayのhorizontal-interrupt vector（`0xA12006`）。書かない。残したhorizontal interruptはVDPとmovieのcomm wordに触れず、hookが割り込むblankの前に終えること |
 | Sub割り込み | mask `0x2000`とgate-array enable `0x3C`（BIOSのCDC/CDD処理） | 割り込みvector。maskと`0xFF8033`は復元する |
-| 音 | RF5C164のchannel 0とwave RAM `0x0000..0x7FFF`（22.05 kHz ADPCM）。終わりに全channelをkey off | Z80、YM2612、PSGには触れない |
+| 音 | RF5C164のchannel 0（`PCM_GAIN`が255を超えるなら、channel 1から必要な数だけ加え、同じringを鳴らす）とwave RAM `0x0000..0x7FFF`（22.05 kHz ADPCM）。終わりに全channelをkey off | Z80、YM2612、PSGには触れない |
 | Drive | 2つのfileのBIOS読み出し。戻るとき停止 | STOP後もCDC bufferに`BODY.DAT`のsectorが残り得る。gameの次の読み出しは各sectorのheader（MSF）を確かめ、外れたものを捨てること（test hostと同じ） |
 
 戻ったとき、movieはVDP register 15を2、CRAMを最後のpalette、pattern poolと

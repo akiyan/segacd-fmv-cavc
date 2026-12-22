@@ -478,6 +478,23 @@
 .endm
 .equ WAVE_RING_END, 0x8000
 .equ RING_MASK, WAVE_RING_END-1
+/* Playback level. One channel at full envelope and pan is the chip's loudest
+   voice, and the console mixes it well below a full-scale source. PCM_GAIN/255
+   channels therefore play the one wave ring in step: every one but the last at
+   envelope 255, the last at the remainder. The chip clips the sum above about
+   2.16 full-scale channels. 255 is channel 0 alone. */
+.ifndef PCM_GAIN
+.equ PCM_GAIN, 255
+.endif
+.if PCM_GAIN < 255
+.error "PCM_GAIN is below one full channel (255)"
+.endif
+.if PCM_GAIN > 8*255
+.error "PCM_GAIN exceeds the eight RF5C164 channels (2040)"
+.endif
+.equ PCM_LAYERS, (PCM_GAIN+254)/255
+.equ PCM_LAST_ENV, PCM_GAIN-255*(PCM_LAYERS-1)
+.equ PCM_ON_MASK, (0xFF<<PCM_LAYERS)&0xFF	/* ON/OFF register: 0 = on */
 /* 音声リード: 起動時から先行書き込み位置(SYNC_LEAD)で再生を開始する。
    以前は再生位置を0x0000に固定していたため、リング先頭の無音約1.38秒を
 	   先に再生して映像が音声より先行していた。BODY-arm audioを同じ位置へ
@@ -2991,9 +3008,9 @@ ingame_adpcm_install:
 	rts
 
 /* Prepare PCM channel 0 and its 32 KiB wave ring (d0 = frequency delta).
-   The in-game movie touches only channel 0, wave RAM 0x0000..0x8000 and
-   the ON/OFF register; the standalone extension clears all 64 KiB and parks
-   every channel. */
+   The in-game movie touches only channel 0 (pcm_layers adds the others of a
+   PCM_GAIN above 255), wave RAM 0x0000..0x8000 and the ON/OFF register; the
+   standalone extension clears all 64 KiB and parks every channel. */
 ingame_pcm_init:
 	movem.l	d1-d3/a0, -(sp)
 	move.w	d0, d3
@@ -3334,10 +3351,54 @@ pcm_on:
 	movem.l	d0, -(sp)
 	move.b	#0xFF, (PCM_ONOFF).l
 	PCM_REG_WAIT d0
-	move.b	#0xFE, (PCM_ONOFF).l
+.if PCM_LAYERS > 1
+	bsr	pcm_layers
+.endif
+	move.b	#PCM_ON_MASK, (PCM_ONOFF).l	/* every layer in one write: in step */
 	PCM_REG_WAIT d0
 	movem.l	(sp)+, d0
 	rts
+
+.if PCM_LAYERS > 1
+/* Give channels 1..PCM_LAYERS-1 channel 0's wave ring, start and frequency.
+   Channel 0 is set up at boot and stays selected on return. */
+pcm_layers:
+	movem.l	d0-d2, -(sp)
+	moveq	#1, d2
+pcm_layer:
+	move.b	d2, d0
+	ori.b	#0xC0, d0
+	move.b	d0, (PCM_CTRL).l
+	PCM_REG_WAIT d0
+	moveq	#-1, d1
+	cmpi.w	#PCM_LAYERS-1, d2
+	bne.s	pcm_layer_env
+	move.b	#PCM_LAST_ENV, d1
+pcm_layer_env:
+	move.b	d1, (PCM_ENV).l
+	PCM_REG_WAIT d0
+	move.b	#0xFF, (PCM_PAN).l
+	PCM_REG_WAIT d0
+	PC_MOVE_W h_audio_fd, PC_AUDIO_FD, d1
+	move.b	d1, (PCM_FDL).l
+	PCM_REG_WAIT d0
+	lsr.w	#8, d1
+	move.b	d1, (PCM_FDH).l
+	PCM_REG_WAIT d0
+	move.b	#0x00, (PCM_LSL).l
+	PCM_REG_WAIT d0
+	move.b	#0x00, (PCM_LSH).l
+	PCM_REG_WAIT d0
+	move.b	#SYNC_LEAD>>8, (PCM_ST).l
+	PCM_REG_WAIT d0
+	addq.w	#1, d2
+	cmpi.w	#PCM_LAYERS, d2
+	blo	pcm_layer
+	move.b	#0xC0, (PCM_CTRL).l
+	PCM_REG_WAIT d0
+	movem.l	(sp)+, d0-d2
+	rts
+.endif
 
 /* Decode one checkpointed IMA chunk from a0 to PCM_DEC_BUF. All three hot
    lookup tables are Sub-owned PRG-RAM and independent of Word-RAM bank phase.
@@ -3463,11 +3524,29 @@ wwc_live_sync:
 	addq.w	#1, d1
 wwc_fd_ready:
 	move.w	d4, audio_fd_phase
+.if PCM_LAYERS > 1
+	/* Every layer takes the same step, the last one first: channel 0 stays
+	   selected. A layer leads or lags by the step for these few samples only. */
+	moveq	#PCM_LAYERS-1, d4
+wwc_fd_layer:
+	move.b	d4, d0
+	ori.b	#0xC0, d0
+	move.b	d0, (PCM_CTRL).l
+	PCM_REG_WAIT d0
+	move.b	d1, (PCM_FDL).l
+	PCM_REG_WAIT d0
+	rol.w	#8, d1
+	move.b	d1, (PCM_FDH).l
+	PCM_REG_WAIT d0
+	rol.w	#8, d1
+	dbra	d4, wwc_fd_layer
+.else
 	move.b	d1, (PCM_FDL).l
 	PCM_REG_WAIT d0
 	lsr.w	#8, d1
 	move.b	d1, (PCM_FDH).l
 	PCM_REG_WAIT d0
+.endif
 .endif
 	moveq	#0, d5
 	move.b	(PCM_PLAY_H).l, d5

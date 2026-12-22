@@ -169,6 +169,7 @@ fit the in-game player; the module links check that. The outputs are:
 | `INGAME_HOST_LOAD` | 0 | N gives the test host a music-driver stand-in that the movie keeps running: a horizontal interrupt busy for N lines from line 8 of every frame, then holding the Sub bus for about 400 cycles; the disc name gains `_loadN`. |
 | `INGAME_HOST_LOAD_TRACE` | empty | A TSV with one `lines` row per VBlank (a measured music interrupt): the same stand-in replays it from line 36, restarting when each play starts; the disc name gains `_trace`. |
 | `INGAME_HOST_STALE_ACK` | 0 | 1 makes the test host write 1 to `0xA12012` before each call, as a game that passed a 32-bit LBA through `0xA12012..0xA12015` leaves it; the disc name gains `_staleack`. |
+| `PCM_GAIN` | 255 | Playback level of the movie's sound, 255 to 2040: `PCM_GAIN/255` RF5C164 channels play the one wave ring in step, the last at envelope `PCM_GAIN` modulo 255 (255 when that is 0). One channel at 255 reaches 15,182 of the chip's 32,767, and an emulator or console mixes the chip lower still, so a full-scale source plays far quieter than FM music. 765 (three channels) adds 9.5 dB. The chip clips a sum above 32,767: a source peak above -2.9 dBFS clips at 765. Also read by the standalone player and `make movieplay-module`. The stream is unchanged: rebuild the modules only. |
 | `INGAME_GAP_DIAG` | 0 | With `INGAME_PROFILE=1 DEBUG=1`, the Sub module records where its last CD sequence gap happened for the profile log. |
 
 `DEBUG=1` has no HUD effect on the in-game modules.
@@ -883,6 +884,7 @@ moduleと、それを読み込んで呼ぶ代役のhost gameを起動する単�
 | `INGAME_HOST_LOAD` | 0 | Nでtest hostに、movie中も動き続けるmusic driverの代わりを持たせる: 毎frameのline 8からN line忙しく、続けて約400 cycle Sub busを保持するhorizontal interrupt。disc名に`_loadN`が付く。 |
 | `INGAME_HOST_LOAD_TRACE` | 空 | VBlankごとに`lines`を1行持つTSV（測ったmusic interrupt）。同じ代役がline 36からそれを再生し、再生のたびに先頭へ戻る。disc名に`_trace`が付く。 |
 | `INGAME_HOST_STALE_ACK` | 0 | 1でtest hostが呼び出しのたびに前もって`0xA12012`へ1を書く。`0xA12012..0xA12015`で32-bitのLBAを渡したgameが残す値。disc名に`_staleack`が付く。 |
+| `PCM_GAIN` | 255 | movieの音の再生音量。255〜2040。`PCM_GAIN/255`個のRF5C164 channelが同じwave ringを同時に鳴らし、最後のchannelのenvelopeは`PCM_GAIN`を255で割った余り（余り0なら255）。1 channelの255はchipの32,767のうち15,182までで、emulatorや本体はchipをさらに小さく混ぜるため、full scaleのsourceでもFMの曲よりかなり小さい。765（3 channel）で9.5 dB大きくなる。chipは合計が32,767を超えるとclipする。765ではsourceのpeakが-2.9 dBFSを超えるとclipする。standalone playerと`make movieplay-module`にも効く。streamは変わらず、moduleだけを作り直せばよい。 |
 | `INGAME_GAP_DIAG` | 0 | `INGAME_PROFILE=1 DEBUG=1`と併用し、Sub moduleが最後のCD連番の飛びの位置をprofile logに残す。 |
 
 `DEBUG=1`はin-game moduleのHUDに影響しません（HUDがない）。
