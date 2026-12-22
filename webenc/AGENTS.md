@@ -15,7 +15,7 @@ numeric fields and a two-handle range slider. Seek the source when a bound is
 edited, trim audio to the same source timestamps, reset bounds on replacement,
 and preserve the chosen range in download metadata. Normalized comparison
 archives retain their fixed full-frame input and show disabled range controls.
-Activity log heights are doubled across desktop and compact/mobile layouts.
+Keep the Activity log at least 140px tall in every layout.
 Browser progress instrumentation is observational: report actual completed
 frames, palette candidate/core evaluations and encoder phase boundaries using
 structured worker events. Preserve codec results. Display an indeterminate
@@ -43,8 +43,7 @@ On large screens, place the timeline directly below the preview controls;
 allocate spare height to the log and summary rather than an empty editor gap.
 Keep the expanded log visible. Settings scroll within their own pane when needed
 and Generate stays visible. Narrow mobile screens may scroll vertically.
-Clearly distinguish framing preview and demonstration progress from real CAVC
-encoding. Never put placeholder ISO/CUE files in a downloadable package.
+Clearly distinguish the framing preview from real CAVC encoding. Never put placeholder ISO/CUE files in a downloadable package.
 Work only in webenc; other repository changes belong to ongoing work.
 
 Run the local server yourself and open the preview in the browser available to this environment. Do not give the user server-start instructions when you can run it.
@@ -96,7 +95,7 @@ code distinct from external BIOS: boot code uses the existing regional security
 assets; the app does not supply an emulator BIOS.
 
 Use one-minute traces and actual one-minute A/V inputs for delivery scheduling
-verification. The short bundled source is only an immediate interaction sample.
+verification. The short bundled source is a test fixture and does not cover it.
 Cover sustained high demand, quiet intervals, abrupt changes and startup, and
 check every deadline/buffer balance, not only whole-stream averages.
 
@@ -165,14 +164,14 @@ Never drop scroll, lower cold cap or change decisions to bypass this check.
 Display a concise root-cause error banner; preserve the complete traceback in
 Activity log so diagnostics do not consume the editor viewport.
 
-Use managed tmpfs leases for generated media and long browser test inputs;
+Use managed workspace leases for generated media and long browser test inputs;
 comparison receipts and project-owned per-frame series use persistent logs/
 and UTF-8, LF, headered TSV. Keep browser test diagnostics under webenc/harness/.
 
 On user video selection, choose an exact supported raster if present, otherwise
 the closest visible H40 aspect ratio. Start with no source selected and Picture dimensions at 320x224.
-Allow manual changes after selection. Remove 256x192 from normal
-choices. Expose 288x200 only for a source of exactly 288x200 (Sonic OP).
+Allow manual changes after selection. Do not offer 256x192.
+Expose 288x200 only for a source of exactly 288x200 (Sonic OP).
 
 Keep Download ZIP as a large button to the right of the progress area, spanning
 its height. Enable it only for an available completed package and use a warm
@@ -218,8 +217,8 @@ never change encoder geometry to fix a CSS display mismatch.
 
 Encode summary has one continuously scrolling view: canonical codec timeline
 first, compact wrapping palette cards, HW scroll/Palette fade overview tracks,
-then chronological Events. Do not restore Overview/Palettes/Events tabs or the
-palette-set dropdown. Derive timeline rows from the exact render_analysis.py
+then chronological Events. Use no tabs and no palette-set dropdown.
+Derive timeline rows from the exact render_analysis.py
 calculations and analysis_style.py colors, without importing the video UI.
 Keep canonical scales, the cold-cap guide and physical Supply/Band semantics;
 quality-budget accounting is not a physical supply meter. Fit only averages

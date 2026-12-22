@@ -1,7 +1,9 @@
 # Project guidance
 
 This is the Sega CD Constraint-Aware Video Codec. The active path is
-`tools/sim.py -> tools/pack_stream.py -> boot/movieplay_*.s`. Keep work on this
+`tools/sim.py -> tools/pack_stream.py -> boot/movieplay_*.s`; the in-game player
+(`make ingame-disc`) builds its Sub module from `boot/movieplay_sp.s` and its
+Main module from `boot/ingame_ip.s`. Keep work on this
 encoder/player unless the user explicitly asks for another project.
 
 For multipart requests or an enabled `[multipart].parts` setting, use the CLI
@@ -47,7 +49,7 @@ select this workflow. This is also an available option for long-source planning.
 |---|---|
 | routing table | One byte per delivery slot recording sector counts; no pattern payload. |
 | PrgBuf (`Prg`) | Streamed PRG-RAM circular buffer of prefetched 32-byte cold patterns. `RING_*` describes its implementation. |
-| WordBuf0 / WordBuf1 (`Wr0` / `Wr1`) | Distinct boot-preloaded pattern sequences in the two physical 1M Word-RAM banks, selected by parity. |
+| WordBuf0 / WordBuf1 (`Wr0` / `Wr1`) | Distinct pattern rings in the two physical 1M Word-RAM banks, selected by parity; preloaded at boot and refilled by leading BODY payload sectors. |
 | DicBuf (`Dic`) | 512-entry boot-preloaded Main-RAM dictionary, reusable by index without consumption. |
 | APPLY ring | PRG-RAM queue of continuous control blocks. |
 | resident pattern | A pattern currently retained in the VRAM tile pool. |
