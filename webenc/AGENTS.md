@@ -44,7 +44,6 @@ allocate spare height to the log and summary rather than an empty editor gap.
 Keep the expanded log visible. Settings scroll within their own pane when needed
 and Generate stays visible. Narrow mobile screens may scroll vertically.
 Clearly distinguish the framing preview from real CAVC encoding. Never put placeholder ISO/CUE files in a downloadable package.
-Work only in webenc; other repository changes belong to ongoing work.
 
 Run the local server yourself and open the preview in the browser available to this environment. Do not give the user server-start instructions when you can run it.
 

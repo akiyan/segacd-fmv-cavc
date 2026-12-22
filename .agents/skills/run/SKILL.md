@@ -1,14 +1,15 @@
 ---
 name: run
-description: "Coordinate encoding, playback recording and publication when the user explicitly requests an end-to-end delivery or invokes /run. Do not trigger on a vague request to run a command or inspect an existing artifact."
+description: "Coordinate encoding, the analysis video, playback recording and publication when the user explicitly requests an end-to-end delivery or invokes /run. Do not trigger on a vague request to run a command or inspect an existing artifact."
 ---
 
 # Complete delivery
 
-Resolve the requested outputs first. `/run SOURCE` means the normal analysis
-and playback delivery; explicit omissions such as no HUD, no analysis, timeline
-only, no upload, or no re-encode override that default. Do not expand those
-omissions back through a child skill. Git operations are not implied.
+Resolve the requested outputs first. `/run SOURCE` means the normal delivery:
+the full analysis video and the playback recording. Explicit omissions such as
+no HUD, no analysis, timeline only, no upload, or no re-encode override that
+default. Do not expand those omissions back through a child skill. Git
+operations are not implied.
 
 Keep one source/profile/stem and an artifact record containing resolved paths,
 versions, commands, logs and stage results. Read `sim` for a new encode,
@@ -41,8 +42,17 @@ sim artifacts and matching existing recordings. Failed/absent decisions are
 not a completed encode. Inspect a failure and resume the affected stage; do not
 blindly restart all upstream work or lower quality to hide a model failure.
 
-For a timeline, use `render_analysis.py PROFILE --tsv-only` and `timeline`.
-Generate a full analysis MP4, HUD image or mixed image only when requested.
+`parallel_run.py` does not render the analysis video. Unless it was omitted,
+render it from the completed sim with the same storage options:
+
+```sh
+tools/python.sh --gpu --workspace-root /path/to/workspace \
+  --scratch-root /path/to/ssd/scratch --array-storage disk \
+  tools/render_analysis.py profiles/PROFILE.toml
+```
+
+When only a timeline is requested, use `render_analysis.py PROFILE --tsv-only`
+and `timeline` instead. Generate a HUD image or mixed image only when requested.
 Publication follows the recording/stream evidence contract, and already given
 upload permission survives intermediate gate checks. Gist publication is
 optional and requires an explicit request for that destination; showing a

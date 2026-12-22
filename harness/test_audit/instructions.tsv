@@ -12,7 +12,6 @@ AGENTS.md	697	201	Context router; preserve physical invariants; scope expensive 
 .agents/skills/comparison/SKILL.md	159	31	Replace stale SendUserFile/media paths and broad full-video routine with reviewable local preview.
 .agents/skills/comps/SKILL.md	141	19	Eliminate copied constants/formula/manual and automatic experiment/report escalation.
 .agents/skills/priorities/SKILL.md	135	18	Replace duplicated implementation and broad benchmark recipe with code-derived focused guidance.
-.agents/skills/new/SKILL.md	51	19	Remove strongest-practical generic test escalation while honoring existing commit/push authorization.
 .agents/skills/finish/SKILL.md	194	40	Keep destructive containment guards; remove unconditional dirty/conflict stops and overbroad tests.
 .agents/skills/cdr/SKILL.md	79	30	Narrow trigger to explicit burning; retain real medium guards without redundant permission.
 .agents/skills/regions/SKILL.md	138	31	Remove personal profile defaults, unconditional push/publication and stale-artifact globs.
