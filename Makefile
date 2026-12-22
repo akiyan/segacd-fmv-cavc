@@ -396,7 +396,7 @@ $(MOVIEPLAY_BUILD_DIR)/movieplay_sp.o: $(BOOT_DIR)/movieplay_sp.s $(BOOT_DIR)/su
 	$(PYTHON) tools/check_player_ring.py --constants $(PLAYER_CONSTANTS) --extension $(SP_EXTENSION_BIN) --extension-constants $(SP_EXTENSION_CONSTANTS) $(if $(filter 1,$(ISO_VERIFY_SP_TAIL)),--sp-tail-marker)
 	$(PYTHON) harness/pcm_write_pacing/check_pacing.py
 	$(if $(filter 1,$(ISO_VERIFY_SP_TAIL)),$(PYTHON) harness/sp_tail_marker/verify_profile.py --header $(MOVIEPLAY_STREAM_DIR)/HEADER.DAT --max-pending-sectors 2)
-	$(AS) $(ASFLAGS) $(if $(filter 1,$(DEBUG)),--defsym DEBUG=1) $(if $(filter-out 0,$(ISO_HOLD_N)),--defsym ISO_HOLD_N=$(ISO_HOLD_N)) $(if $(filter 1,$(ISO_VERIFY_SP_TAIL)),--defsym ISO_VERIFY_SP_TAIL=1) $(if $(filter 1,$(PLAYER_SPECIALIZE)),--defsym PLAYER_SPECIALIZED=1) -I$(MOVIEPLAY_STREAM_DIR) -I$(MOVIEPLAY_BUILD_DIR) -I$(BOOT_DIR) $< -o $@
+	$(AS) $(ASFLAGS) $(if $(filter 1,$(DEBUG)),--defsym DEBUG=1) $(if $(filter-out 0,$(ISO_HOLD_N)),--defsym ISO_HOLD_N=$(ISO_HOLD_N)) $(if $(filter 1,$(ISO_VERIFY_SP_TAIL)),--defsym ISO_VERIFY_SP_TAIL=1) $(if $(filter 1,$(PLAYER_SPECIALIZE)),--defsym PLAYER_SPECIALIZED=1) $(PCM_GAIN_FLAG) -I$(MOVIEPLAY_STREAM_DIR) -I$(MOVIEPLAY_BUILD_DIR) -I$(BOOT_DIR) $< -o $@
 
 $(MOVIEPLAY_BUILD_DIR)/movieplay_sp.bin: $(MOVIEPLAY_BUILD_DIR)/movieplay_sp.o
 	$(LD) $(LDFLAGS) -T $(CFG_DIR)/sp.ld -o $@ $<
@@ -459,6 +459,11 @@ INGAME_HOST_LOAD_TRACE ?=
 INGAME_HOST_STALE_ACK ?= 0
 INGAME_VARIANT := $(if $(filter 1,$(INGAME_PROFILE)),_profile$(if $(filter-out 0,$(INGAME_SUBBUS_LOAD)),_subbus$(INGAME_SUBBUS_LOAD)))$(if $(filter-out 0,$(INGAME_HOST_LOAD)),_load$(INGAME_HOST_LOAD))$(if $(INGAME_HOST_LOAD_TRACE),_trace)$(if $(filter 1,$(INGAME_HOST_STALE_ACK)),_staleack)
 INGAME_HOST_FLAGS := $(if $(filter-out 0,$(INGAME_HOST_LOAD)),--defsym HOST_LOAD_LINES=$(INGAME_HOST_LOAD))$(if $(INGAME_HOST_LOAD_TRACE), --defsym HOST_LOAD_TRACE=1)$(if $(filter 1,$(INGAME_HOST_STALE_ACK)), --defsym HOST_STALE_ACK=1)
+# Playback level: PCM_GAIN/255 RF5C164 channels play the movie's sound in step
+# (CONFIG.md, In-game player build). Not a file dependency, so the Sub modules that
+# take it are always assembled again.
+PCM_GAIN ?= 255
+PCM_GAIN_FLAG := $(if $(filter-out 255,$(PCM_GAIN)),--defsym PCM_GAIN=$(PCM_GAIN))
 INGAME_MAIN_FLAGS := $(if $(filter 1,$(INGAME_PROFILE)),--defsym IDLE_PROFILE=1 $(if $(filter-out 0,$(INGAME_SUBBUS_LOAD)),--defsym SUBBUS_LOAD=$(INGAME_SUBBUS_LOAD)))
 INGAME_BUILD_DIR := $(MOVIEPLAY_TMP_DIR)/ingame$(INGAME_VARIANT)
 INGAME_HOST_TABLE := $(if $(INGAME_HOST_LOAD_TRACE),$(INGAME_BUILD_DIR)/host_load.bin)
@@ -485,9 +490,9 @@ $(INGAME_BUILD_DIR)/movieplay_sp_ingame.s: $(BOOT_DIR)/movieplay_sp.s | moviepla
 	@mkdir -p $(INGAME_BUILD_DIR)
 	sed -E 's/\(([a-z_][a-z_0-9]*(\+[0-9]+)?)\)\.w/(\1).l/g' $< > $@
 
-$(INGAME_SUB): $(INGAME_BUILD_DIR)/movieplay_sp_ingame.s $(INGAME_CONSTANTS) $(BOOT_DIR)/sub_boot.inc $(CFG_DIR)/ingame_sp.ld harness/pcm_write_pacing/check_pacing.py
+$(INGAME_SUB): $(INGAME_BUILD_DIR)/movieplay_sp_ingame.s $(INGAME_CONSTANTS) $(BOOT_DIR)/sub_boot.inc $(CFG_DIR)/ingame_sp.ld harness/pcm_write_pacing/check_pacing.py movieplay-force
 	$(PYTHON) harness/pcm_write_pacing/check_pacing.py
-	$(AS) $(ASFLAGS) $(if $(filter 1,$(DEBUG)),--defsym DEBUG=1) $(if $(filter 1,$(INGAME_GAP_DIAG)),--defsym INGAME_GAP_DIAG=1) --defsym INGAME=1 --defsym PLAYER_SPECIALIZED=1 -I$(INGAME_BUILD_DIR) -I$(BOOT_DIR) $< -o $(INGAME_BUILD_DIR)/movieplay_sp_ingame.o
+	$(AS) $(ASFLAGS) $(if $(filter 1,$(DEBUG)),--defsym DEBUG=1) $(if $(filter 1,$(INGAME_GAP_DIAG)),--defsym INGAME_GAP_DIAG=1) $(PCM_GAIN_FLAG) --defsym INGAME=1 --defsym PLAYER_SPECIALIZED=1 -I$(INGAME_BUILD_DIR) -I$(BOOT_DIR) $< -o $(INGAME_BUILD_DIR)/movieplay_sp_ingame.o
 	$(LD) -nostdlib -T $(CFG_DIR)/ingame_sp.ld -o $(INGAME_BUILD_DIR)/movieplay_sp_ingame.elf $(INGAME_BUILD_DIR)/movieplay_sp_ingame.o
 	$(OBJCOPY) -O binary $(INGAME_BUILD_DIR)/movieplay_sp_ingame.elf $@
 
