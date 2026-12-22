@@ -12,11 +12,14 @@ sequence number such as `vNNN`. Do not generate YouTube chapters and do not put
 timestamp links in a description: these uploads carry no chapter list at all,
 at CRAM switch points or anywhere else.
 
-"Upload" always means the latest version. Before uploading, rebuild the
-artifact from the current code and data, re-encoding or re-rendering if
-anything changed since it was last made; never upload a stale file. A
-re-upload of the same artifact uses `--force`, and the previous video stays
-unlisted.
+Upload an artifact that matches the current build: the same source and
+effective settings, the encoder and player versions in `tools/av_version.txt`,
+and, for an analysis or comparison render, the current layout. Upload a
+matching artifact as it is, without rebuilding it. Never upload one that does
+not match: its description would state the current build, not the one that made
+it. Say what differs, give the expected duration, and get approval before
+making it again. A re-upload of the same artifact uses `--force`, and the
+previous video stays unlisted.
 
 ## Title
 
@@ -265,10 +268,12 @@ uploadはunlisted、category 20 (Gaming)。titleは内容を述べるもので�
 ような連番は使いません。YouTube chapterは作らず、説明文にtimestampのlinkも
 置きません。CRAM切り替え点も含め、これらのuploadはchapter listを一切持ちません。
 
-「upload」は常に最新版を意味します。upload前に現行のcodeとdataから成果物を
-作り直し、前回の作成以降に何か変わっていれば再encode・再renderします。古い
-fileをuploadしてはいけません。同じ成果物の再uploadは`--force`を使い、前の
-動画はunlistedのまま残ります。
+uploadするのは、現行のbuildと合う成果物です。sourceと実効設定が同じで、encoderと
+playerのversionが`tools/av_version.txt`と一致し、analysisや比較のrenderなら現行の
+layoutで作ったものを指します。合う成果物は、作り直さずにそのままuploadします。
+合わない成果物をuploadしてはいけません。説明文に、それを作ったbuildではなく現行の
+buildが載るためです。何が違うかと所要時間の見込みを伝え、承認を得てから作り直し
+ます。同じ成果物の再uploadは`--force`を使い、前の動画はunlistedのまま残ります。
 
 ## Title
 
