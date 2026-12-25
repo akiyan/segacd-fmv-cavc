@@ -63,11 +63,38 @@ class ScrollPlanTests(unittest.TestCase):
         )
         self.assertEqual(actual, expected)
 
-    def test_positive_motion_guards_the_low_edge(self):
-        state = scroll_plan.position_state(
-            1, scroll_frames.AXIS_HORIZONTAL, 5, delta=5,
-            columns=4, rows=2)
-        self.assertEqual(state.world_guard, ((0, -2), (1, -2)))
+    def test_visible_cells_match_pixel_fetches_through_wrap_and_holds(self):
+        for axis, period in (("x", 512), ("y", 256)):
+            for sign in (-1, 1):
+                for phase in range(16):
+                    position = sign * (period - 8 + phase)
+                    state = scroll_plan.position_state(
+                        1, axis, position, delta=0, columns=40, rows=28)
+                    # Compute the VDP fetches from screen pixels, independently
+                    # of which edge the planner designates as its guard.
+                    cols = {(x - state.hscroll) // 8 % 64 for x in range(320)}
+                    rows = {(y - state.vscroll) // 8 % 32 for y in range(224)}
+                    self.assertSetEqual(set(state.visible_cells),
+                                        {r * 64 + c for r in rows for c in cols})
+                    if position % 8 == 0:
+                        moving = scroll_plan.position_state(
+                            1, axis, position, delta=sign, columns=40, rows=28)
+                        self.assertEqual(state.guard_cells, moving.guard_cells)
+
+    def test_only_adopt_windows_covered_by_one_incoming_edge(self):
+        for deltas, safe in (((2, 6, 8), True), ((8, 4, 4), False),
+                             ((-6, -10, -8), False), ((0, 4, 4), False)):
+            segment = scroll_frames.ScrollSegment(
+                start=1, end=3, axis="x", deltas=deltas,
+                cumulative=tuple(np.cumsum(deltas)), support=.99,
+                residual=2.0, gain=19.0, multiframe_support=.98)
+            measurements = {
+                i: scroll_frames.AdoptionMeasurement(
+                    i, 900, 28, 40, 68, 10.0, 4.0, 900.0, 40.0, 68.0)
+                for i in range(1, 4)}
+            windows = scroll_plan.select_windows(
+                [segment], measurements, fps=24, minimum_movements=3)
+            self.assertEqual(bool(windows), safe, deltas)
 
     def test_lunar_window_is_selected_without_a_time_range(self):
         segment = lunar_segment()

@@ -514,10 +514,10 @@ def resolve(log, POOL, mode="lru"):
                 ((cell, cell) for cell in active_cells),
                 clear_others=True,
             )
-            expected_patterns = [
-                expected_patterns[cell] if cell in active_cells else None
-                for cell in range(allocator_cells)
-            ]
+            before = expected_patterns
+            expected_patterns = [None] * allocator_cells
+            for cell in active_cells:
+                expected_patterns[cell] = before[cell]
             allocation_cells = [int(cell) for cell, _pal, _key in fr]
             if any(not 0 <= cell < allocator_cells for cell in allocation_cells):
                 raise SystemExit(
@@ -643,6 +643,13 @@ def resolve(log, POOL, mode="lru"):
         for physical_cell, (_cell, _pal, key) in zip(
                 allocation_cells, fr, strict=True):
             expected_patterns[int(physical_cell)] = key
+        if previous_scroll_state is not None:
+            # A stale plane name is not a live allocation, even when its
+            # pattern happens to survive until the next window.
+            for cell in previous_scroll_state.visible_cells:
+                if expected_patterns[cell] is None:
+                    raise SystemExit(
+                        f"pack: scroll frame {i} exposes unassigned cell {cell}")
         for cell, expected in enumerate(expected_patterns):
             if expected is None:
                 continue
@@ -1404,10 +1411,8 @@ def decode_verify(
         # Cold patterns may transfer before VBlank. Check their destinations
         # against the actual preceding name table, independently of allocation.
         if scrolling:
-            previous_cells = scroll_state.primary_cells
-            if scroll_position % TILE:
-                previous_cells += scroll_state.guard_cells
-            previous_slots = set(int(plane_nt_slot[c]) for c in previous_cells)
+            previous_slots = {
+                int(plane_nt_slot[c]) for c in scroll_state.visible_cells}
         else:
             previous_slots = set(int(slot) for slot in nt_slot)
         segment_switch = bool(

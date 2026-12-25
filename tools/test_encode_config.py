@@ -156,6 +156,71 @@ class EncodeProfileArtifactTests(unittest.TestCase):
                 load_profile(path), {"CBRSIM_RAW_PREFETCH": "1"})
         self.assertEqual(env["CBRSIM_RAW_PREFETCH"], "0")
 
+    def test_scroll_profile_precedence_and_default(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scroll.toml"
+            for setting, inherited, expected in (
+                    (None, {}, "1"),
+                    (None, {"CBRSIM_SCROLL": "1"}, "1"),
+                    ("false", {"CBRSIM_SCROLL": "1"}, "0"),
+                    ("true", {"CBRSIM_SCROLL": "0"}, "1")):
+                with self.subTest(setting=setting, inherited=inherited):
+                    path.write_text(PROFILE if setting is None else PROFILE.replace(
+                        "[encoder]", f"[encoder]\nscroll = {setting}"))
+                    profile = load_profile(path)
+                    with patch.dict(os.environ, inherited, clear=True):
+                        pack_env = profile.effective_env()
+                        apply_profile_env(profile)
+                        self.assertEqual(os.environ["CBRSIM_SCROLL"], expected)
+                        self.assertEqual(pack_env["CBRSIM_SCROLL"], expected)
+
+    def test_scroll_requires_a_toml_boolean(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scroll.toml"
+            for setting in ("0", '"false"'):
+                with self.subTest(setting=setting):
+                    path.write_text(PROFILE.replace(
+                        "[encoder]", f"[encoder]\nscroll = {setting}"))
+                    with self.assertRaisesRegex(ValueError, "encoder.scroll must be a boolean"):
+                        load_profile(path)
+
+    def test_pack_finds_scroll_disabled_encode_only_with_matching_settings(self) -> None:
+        import cbr_paths
+        import sim_artifact_cache as cache
+        import tmpfs_workspace as workspace
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+                "CAVC_WORKSPACE_ROOT": tmp, "CAVC_WORKSPACE_MIN_FREE_GB": "0",
+                "CBRSIM_SCROLL": "0"}, clear=True):
+            source = Path(tmp) / "movie.mp4"
+            source.write_bytes(b"source bytes")
+            path = Path(tmp) / "movie.toml"
+            path.write_text(PROFILE.replace("assets/source.mp4", str(source)))
+            profile = load_profile(path)
+            with patch.dict(os.environ):
+                apply_profile_env(profile)
+                identity = cbr_paths.sim_cache_identity()
+                key = cbr_paths.sim_cache_key(identity=identity)
+            token = cache.identity_sha256(identity)
+            lease = workspace.activate_directory(kind="sim", key=key)
+            try:
+                decision = lease.entry / "data" / "decisions.pkl"
+                decision.touch()
+                workspace.mark_directory_complete(lease, reuse_token=token, details={
+                    "schema_version": cache.CACHE_SCHEMA_VERSION, "frames": 1,
+                    "identity": identity, "identity_sha256": token})
+            finally:
+                lease.release()
+
+            os.environ["CBRSIM_UNRELATED"] = "stale"
+            with profile.pack_decision_input() as found:
+                self.assertEqual(found, decision)
+            self.assertEqual(profile.decision_log, decision)
+            del os.environ["CBRSIM_SCROLL"]
+            with self.assertRaisesRegex(FileNotFoundError, "no matching complete encode"):
+                with profile.pack_decision_input():
+                    self.fail("accepted a scroll-disabled encode for automatic scroll")
+
     def test_profile_cold_cap_replaces_inherited_environment(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "explicit-cold-cap.toml"

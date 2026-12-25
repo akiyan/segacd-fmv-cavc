@@ -182,6 +182,29 @@ class PackScrollTests(unittest.TestCase):
         self.assertEqual(updates.tolist(), [2, 1, 0])
         self.assertEqual(tearing, 0)
 
+    def test_second_window_must_reinstall_even_an_identical_guard(self):
+        base, edge, cold = (bytes([value] * 64) for value in (1, 2, 3))
+        # Column 63 remains in the plane after rebasing, but its slot is no
+        # longer referenced. At +2 it contributes pixels again before the
+        # next frame's cold transfer. A stale name must not pass replay.
+        log = {
+            "frames": [[(0, 0, base)], [(63, 0, edge)], [], [(0, 0, base)],
+                       [], [(0, 0, cold)]],
+            "frame_seg": np.zeros(6, np.int16),
+            "scroll": {
+                "schema_version": 1,
+                "active": np.asarray([False, True, True, False, True, True]),
+                "positions": np.asarray([(x, 0) for x in (0, 2, 8, 0, 2, 4)]),
+            },
+        }
+        with self.assertRaisesRegex(SystemExit, "frame 4 exposes unassigned cell 63"):
+            pack_stream.resolve(log, POOL=3)
+        log["frames"][4] = [(63, 0, edge)]
+        per, _, _, loads, _, _, _, tearing = pack_stream.resolve(log, POOL=3)
+        self.assertEqual(loads[4], 0)  # Name only, not a redundant cold load.
+        self.assertNotEqual(per[4][1][0], per[5][1][0])
+        self.assertEqual(tearing, 0)
+
     def test_resolve_rejects_screen_space_prefetch_during_scroll(self):
         key = bytes([1] * 64)
         log = {

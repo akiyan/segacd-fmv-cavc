@@ -35,12 +35,12 @@ class ScrollRuntimeTests(unittest.TestCase):
 
         tiles = scroll_runtime.aligned_rgb_tiles(image, state, base)
 
-        # The new low-edge primary world column -1 appears at screen x=-3.
-        # Its last five pixels are visible at source x=0..4. The extra low
-        # guard remains hidden until the motion crosses another tile.
-        self.assertTrue(np.all(tiles[0, :, :3] == 199))
-        np.testing.assert_array_equal(tiles[0, :, 3:], image[:, :5])
-        self.assertTrue(np.all(tiles[2] == 199))
+        # Five pixels enter on the left; three remain on the right.
+        self.assertTrue(np.all(tiles[2, :, :3] == 199))
+        np.testing.assert_array_equal(tiles[2, :, 3:], image[:, :5])
+        np.testing.assert_array_equal(tiles[0], image[:, 5:13])
+        np.testing.assert_array_equal(tiles[1, :, :3], image[:, 13:])
+        self.assertTrue(np.all(tiles[1, :, 3:] == 199))
 
 
 if __name__ == "__main__":

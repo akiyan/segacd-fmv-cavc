@@ -78,6 +78,13 @@ class FrameScrollState:
     def vscroll(self) -> int:
         return self.position if self.axis == scroll_frames.AXIS_VERTICAL else 0
 
+    @property
+    def visible_cells(self) -> tuple[int, ...]:
+        """Include the incoming edge only while it contributes pixels."""
+        if self.position % TILE_SIZE:
+            return self.primary_cells + self.guard_cells
+        return self.primary_cells
+
 
 def _window_metrics(
         rows: Sequence[scroll_frames.AdoptionMeasurement],
@@ -182,6 +189,14 @@ def select_windows(
                     break
             if end is None:
                 continue
+            # An ordinary anchor has no preloaded edge. Later controls can
+            # promote at most the preceding guard into the primary viewport.
+            # Leave faster jumps on the ordinary grid rather than exposing
+            # unallocated primary cells if an optional update is skipped.
+            steps = tuple(abs(position) // tile for position in cumulative)
+            if (not cumulative[0] or steps[0]
+                    or any(b > a + 1 for a, b in zip(steps, steps[1:]))):
+                continue
             rows = [
                 measurements[frame]
                 for frame in range(anchor + 1, end + 1)
@@ -256,25 +271,27 @@ def frame_state(
     else:
         movement = -1
 
+    # Promote the incoming edge only once it is fully visible. At +2 px,
+    # for example, column -1 is the guard and column 39 is still visible.
+    # A held frame (delta zero) must keep the same edge as the moving one.
+    low_edge = (position or movement) > 0
+    first = math.trunc(-position / TILE_SIZE)
     if window.axis == scroll_frames.AXIS_HORIZONTAL:
-        first_column = math.floor(-position / TILE_SIZE)
         primary_world = tuple(
-            (row, first_column + column)
+            (row, first + column)
             for row in range(line_count)
             for column in range(cols)
         )
-        guard_column = (
-            first_column + cols if movement <= 0 else first_column - 1)
+        guard_column = first - 1 if low_edge else first + cols
         guard_world = tuple(
             (row, guard_column) for row in range(line_count))
     elif window.axis == scroll_frames.AXIS_VERTICAL:
-        first_row = math.floor(-position / TILE_SIZE)
         primary_world = tuple(
-            (first_row + row, column)
+            (first + row, column)
             for row in range(line_count)
             for column in range(cols)
         )
-        guard_row = first_row + line_count if movement <= 0 else first_row - 1
+        guard_row = first - 1 if low_edge else first + line_count
         guard_world = tuple(
             (guard_row, column) for column in range(cols))
     else:
