@@ -2,9 +2,9 @@
 """Load one reproducible per-source encode profile from TOML.
 
 The encoder still has mature ``CBRSIM_*`` internals.  This module is the only
-translation layer from the public TOML profile to those internals.  Profile
-values replace inherited per-source environment variables so a shell left over
-from another encode cannot silently change the result.
+translation layer from the public TOML profile to those internals. Explicit
+values replace inherited per-source environment variables. If encoder.scroll
+is omitted, CBRSIM_SCROLL=0 is honored by both sim and pack.
 """
 from __future__ import annotations
 
@@ -61,6 +61,7 @@ ENV_MAP = {
     ("output", "directory"): "CBRSIM_OUT",
     ("output", "reuse"): "CBRSIM_REUSE",
     ("output", "emit_decisions"): "CBRSIM_EMIT_DEC",
+    ("encoder", "scroll"): "CBRSIM_SCROLL",
     ("encoder", "raw_prefetch"): "CBRSIM_RAW_PREFETCH",
     ("encoder", "cold_cap"): "CBRSIM_COLD_CAP",
     ("encoder", "cram_quality_priority_search_frames"):
@@ -171,15 +172,17 @@ class EncodeProfile:
         """Physical supplies for this encode; defaults without [resources]."""
         return av_config.ResourceBudget(**self.section("resources"))
 
+    def effective_env(self) -> dict[str, str]:
+        """Reconstruct sim settings without importing unrelated shell knobs."""
+        return apply_profile_env(self, {"CBRSIM_SCROLL": os.getenv("CBRSIM_SCROLL", "1")})
+
     @property
     def output_dir(self) -> Path:
         """Direct managed path for this profile's disposable sim output."""
 
         from cbr_paths import sim_work_dir
 
-        env: dict[str, str] = {}
-        apply_profile_env(self, env)
-        return sim_work_dir(env)
+        return sim_work_dir(self.effective_env())
 
     @property
     def requested_output_dir(self) -> Path:
@@ -200,8 +203,7 @@ class EncodeProfile:
         )
         from tmpfs_workspace import lease_managed_path, managed_directory_path
 
-        env: dict[str, str] = {}
-        apply_profile_env(self, env)
+        env = self.effective_env()
         current = sim_cache_identity(env)
         identities = [current]
         # e203 and e204 change only post-verification packing.
@@ -402,6 +404,8 @@ def load_profile(path: str | os.PathLike[str]) -> EncodeProfile:
     if not 1 <= active_tiles <= total_tiles:
         raise ValueError(
             f"{profile_path}: video.active_tiles must be within 1..{total_tiles}")
+    if not isinstance(data["encoder"].get("scroll", True), bool):
+        raise ValueError(f"{profile_path}: encoder.scroll must be a boolean")
     requested_cold_cap = data["encoder"]["cold_cap"]
     if isinstance(requested_cold_cap, bool) or not isinstance(
             requested_cold_cap, (int, str)):
@@ -565,7 +569,7 @@ def load_profile(path: str | os.PathLike[str]) -> EncodeProfile:
 def apply_profile_env(
         profile: EncodeProfile,
         environ: MutableMapping[str, str] | None = None) -> dict[str, str]:
-    """Apply all TOML-backed values, replacing inherited values unconditionally."""
+    """Apply TOML settings; explicit values always override the environment."""
     env = os.environ if environ is None else environ
     # PrgBuf, delivery jitter, and the matching quality capacity are derived
     # from content fps in av_config. Remove retired overrides so a parent shell
@@ -598,6 +602,11 @@ def apply_profile_env(
         value = _toml_scalar(values[key])
         env[name] = value
         applied[name] = value
+    # Preserve the diagnostic switch only when TOML leaves scroll unspecified.
+    # As in sim, only a literal zero disables it. Key the cache by the result.
+    if "CBRSIM_SCROLL" not in applied:
+        value = _toml_scalar(env.get("CBRSIM_SCROLL") != "0")
+        env["CBRSIM_SCROLL"] = applied["CBRSIM_SCROLL"] = value
     # Profiles without confirmed black-only tiles conservatively use the full
     # output grid. Always overwrite an inherited value so one source cannot
     # silently lend its smaller active area to the next encode.
@@ -713,7 +722,7 @@ def main() -> None:
     except (OSError, ValueError, tomllib.TOMLDecodeError) as exc:
         raise SystemExit(str(exc)) from exc
     if args.print_env:
-        print(json.dumps(apply_profile_env(profile, {}), indent=2, sort_keys=True))
+        print(json.dumps(profile.effective_env(), indent=2, sort_keys=True))
     elif args.print_stem:
         print(profile.artifact_stem)
     elif args.print_sim_output:

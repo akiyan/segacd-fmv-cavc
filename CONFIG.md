@@ -278,14 +278,19 @@ playback.
 
 ## Scroll adoption
 
-Hardware-scroll adoption is fully automatic: there is no profile key and no
-source time range. The encoder detects sustained axis-only camera scrolls,
+Set `scroll = false` under `[encoder]` to disable hardware scroll for the
+whole movie, including every multipart segment. `scroll = true` (the default)
+allows automatic selection; it does not force scroll or specify a time range.
+An explicit Boolean overrides `CBRSIM_SCROLL`. With the key omitted, you can
+set `CBRSIM_SCROLL=0` for an A/B test. Use the same setting for sim and pack:
+the two modes have separate cache entries.
+
+The encoder detects sustained axis-only camera scrolls,
 adopts only the windows that are measurably cheaper than the fixed grid, and
 emits frame type 3 scroll controls (see [`MOVIE.md`](MOVIE.md)). Eligibility
 requires the full-width 40-column grid and pattern supply; vertical
 windows additionally require the full-screen 28-row grid. Window anchors
 avoid palette-segment boundaries, fade frames, and fade-preparation frames.
-`CBRSIM_SCROLL=0` disables adoption for diagnostic A/B isolation only.
 
 | Stage | Name | Default | Meaning |
 |---|---|---:|---|
@@ -308,6 +313,10 @@ applies the single-run cold/Prg clamp described under Cold cap.
 WordBuf edge reservations start at the first scroll control and each later
 world-edge crossing. The ordinary anchor has a geometry state but does not
 prepare its hidden guard; only a preceding scroll control can carry that edge.
+At fractional tile offsets both edges remain visible. The incoming edge stays
+in the guard until fully visible, and gets a fresh name on re-entry even if its
+pattern is unchanged. A window stays on the ordinary grid if its first move
+would promote a full tile or a later move would promote more than one at once.
 
 ## Audio
 
@@ -509,7 +518,7 @@ Leave them unset for a qualified encode.
 
 | Env | Default | Meaning |
 |---|---:|---|
-| `CBRSIM_SCROLL` | 1 | `0` disables hardware-scroll adoption for A/B isolation. |
+| `CBRSIM_SCROLL` | 1 | `0` disables hardware scroll only when `[encoder].scroll` is omitted. |
 | `CBRSIM_BOOT_VRAM_PREFETCH` | 1 | `0` disables boot VRAM prefetch for diagnosis. |
 | `CBRSIM_RAW_PREFETCH` | 1 | Env mirror of the `[encoder].raw_prefetch` profile key. |
 | `CBRSIM_GPU` | 1 | `0`/`off`/`false`/`no` forces the CPU quantization path. |
@@ -608,7 +617,7 @@ tmp/<profile>/
 | `[source.preprocess]` | optional `auto_range` | Whole-movie automatic black/white dynamic-range expansion after extraction. |
 | `[video]` | `width`, `height`, `fit`, optional `active_tiles`, `resize_filter`, `master_denoise`, `output_dither`, `master_filter`, `raw_filter` | Sega raster and aspect-aware preprocessing. |
 | `[output]` | `directory`, `emit_decisions`, optional `reuse` | Human-readable requested sim identity, decision-log output, and decoded-input reuse. Sim bytes use a deterministic direct workspace path. |
-| `[encoder]` | required `cold_cap`; optional `raw_prefetch`, `cram_quality_priority_search_frames` | Qualified cold cap, timed raw prefetch, and the non-negative CRAM-risk search length. |
+| `[encoder]` | required `cold_cap`; optional `scroll`, `raw_prefetch`, `cram_quality_priority_search_frames` | Qualified cold cap, automatic hardware scroll, timed raw prefetch, and the non-negative CRAM-risk search length. |
 | `[palette]` | `algorithm` | Palette selector. |
 | `[resources]` | optional `prg_ring_kib`, `vram_pool_tiles`, `dic_patterns`, `word_ram_bank_kib`, `apply_kib` | Reduced physical resource budget; see [Resource budget](#resource-budget). Played by the in-game player build only. |
 | `[multipart]` | optional `parts` | Default part count (integer 1..64) for `tools/multipart.py`; CLI `--parts N` takes precedence. |
@@ -973,12 +982,17 @@ untimed BODY armが構築するため対象外です。
 
 ## Scroll採用
 
-Hardware-scroll採用は完全自動です。profile keyもsourceのtime range指定もありません。
+`[encoder]` に `scroll = false` を指定すると、multipartの全パートを含む動画全体で
+ハードウェアスクロールを無効にします。`scroll = true`（既定）は自動判定を有効にするだけで、
+採用を強制したり区間を指定したりするものではありません。明示した真偽値は `CBRSIM_SCROLL`
+より優先されます。キーを省略した場合は、A/B比較用に `CBRSIM_SCROLL=0` を使えます。
+有効時と無効時でキャッシュが別になるため、simとpackには同じ設定を使ってください。
+
 Encoderは持続する単一軸のcamera scrollを検出し、固定gridより実測で安くなるwindow
 だけを採用してframe type 3のscroll controlを出力します（[`MOVIE.md`](MOVIE.md)参照）。
 採用条件は全幅40列gridとpattern supplyで、vertical windowは全画面28行gridが
 追加で必要です。Window anchorはpalette segment境界、fade frame、fade準備frameを
-避けます。`CBRSIM_SCROLL=0` は診断用A/B分離としてのみ採用を無効化します。
+避けます。
 
 | Stage | Name | Default | 意味 |
 |---|---|---:|---|
@@ -1000,6 +1014,9 @@ reveal位相に依存しません。Decideは各scroll frameのguard辺cold・Wo
 WordBufの辺予約は最初のscroll controlと、それ以降にworld上の辺が切り替わるframeへ
 割り当てます。通常frameであるanchorにもgeometry状態はありますが、画面外のguardは
 準備しません。直前のscroll controlだけが同じ辺を準備済みとして引き継げます。
+タイル境界の途中では両端のタイルが見えます。入ってくる辺は全体が見えるまでguardとし、
+再び画面に入るときは同じパターンでも名前テーブルを更新します。最初の移動で1タイル以上、
+または以後の1回の移動で2タイル以上が完全に入る区間は、通常のgridで処理します。
 
 ## Audio
 
@@ -1189,7 +1206,7 @@ qualified encodeでは未設定にしてください。
 
 | Env | Default | 意味 |
 |---|---:|---|
-| `CBRSIM_SCROLL` | 1 | `0`でhardware-scroll採用をA/B分離用に無効化。 |
+| `CBRSIM_SCROLL` | 1 | `[encoder].scroll` を省略した場合に限り、`0` でハードウェアスクロールを無効化。 |
 | `CBRSIM_BOOT_VRAM_PREFETCH` | 1 | `0`でboot VRAM prefetchを診断用に無効化。 |
 | `CBRSIM_RAW_PREFETCH` | 1 | profile key `[encoder].raw_prefetch` のenv mirror。 |
 | `CBRSIM_GPU` | 1 | `0`/`off`/`false`/`no`でCPU quantization pathを強制。 |
@@ -1281,7 +1298,7 @@ tmp/<profile>/
 | `[source.preprocess]` | optional `auto_range` | 展開後に動画全編で判定する黒/白dynamic-range自動拡張。 |
 | `[video]` | `width`, `height`, `fit`, optional `active_tiles`, `resize_filter`, `master_denoise`, `output_dither`, `master_filter`, `raw_filter` | Sega rasterとaspect-aware preprocessing。 |
 | `[output]` | `directory`, `emit_decisions`, optional `reuse` | human-readableなsim要求identity、decision-log output、decoded-input reuse。sim byteはdeterministicなworkspace実体pathを直接使う。 |
-| `[encoder]` | 必須`cold_cap`、optional `raw_prefetch`、`cram_quality_priority_search_frames` | 認定済みcold cap、timed raw prefetch、非負のCRAM-risk search長。 |
+| `[encoder]` | 必須`cold_cap`、optional `scroll`、`raw_prefetch`、`cram_quality_priority_search_frames` | 認定済みcold cap、ハードウェアスクロールの自動判定、timed raw prefetch、非負のCRAM-risk search長。 |
 | `[palette]` | `algorithm` | palette selector。 |
 | `[resources]` | optional `prg_ring_kib`、`vram_pool_tiles`、`dic_patterns`、`word_ram_bank_kib`、`apply_kib` | 減らした物理resource budget。[Resource budget](#resource-budget-1)を参照。in-game player buildだけが再生する。 |
 | `[multipart]` | optional `parts` | `tools/multipart.py`の分割数の既定値（1..64の整数）。CLIの`--parts N`を優先する。 |

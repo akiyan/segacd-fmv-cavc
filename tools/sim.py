@@ -1603,14 +1603,9 @@ def main(demoted_fade_anchors=frozenset(), arrays=None):
     # Vertical windows roll the 64x32 plane through all 32 rows behind the
     # full-screen viewport, so they additionally need the 28-row grid; a
     # letterboxed grid would scroll its letterbox rows on screen.
-    # CBRSIM_SCROLL=0 is a diagnostic isolation knob: it disables adoption so
-    # the ordinary no-scroll allocation path can be A/B tested on the same
-    # source (e.g. reproducing issue #113 without a rolling plane).
-    scroll_supported = bool(
-        TCOLS == av_config.SCREEN_COLS
-        and PATTERN_SUPPLY_ON
-        and os.environ.get("CBRSIM_SCROLL", "1") != "0"
-    )
+    # The profile and pack lookup resolve [encoder].scroll to the same flag.
+    scroll_enabled = os.environ.get("CBRSIM_SCROLL", "1") != "0"
+    scroll_supported = TCOLS == av_config.SCREEN_COLS and PATTERN_SUPPLY_ON
     scroll_axes = (
         (scroll_frames.AXIS_HORIZONTAL, scroll_frames.AXIS_VERTICAL)
         if TROWS == scroll_plan.VERTICAL_VIEWPORT_ROWS
@@ -1624,7 +1619,7 @@ def main(demoted_fade_anchors=frozenset(), arrays=None):
     scroll_vertical = np.zeros(n, np.bool_)
     scroll_positions = np.zeros((n, 2), np.int16)
     scroll_anchor_guard_counts = {}
-    if scroll_supported and n > 1:
+    if scroll_enabled and scroll_supported and n > 1:
         raw_frames = sorted(raw_dir.glob("*.png"))
         if len(raw_frames) != n:
             raise SystemExit(
@@ -1742,6 +1737,8 @@ def main(demoted_fade_anchors=frozenset(), arrays=None):
             f"trace={detection_path}",
             flush=True,
         )
+    elif not scroll_enabled:
+        print("automatic scroll: disabled by configuration", flush=True)
     else:
         print(
             "automatic scroll: disabled; requires the full-width 40-column "
@@ -3854,7 +3851,11 @@ def main(demoted_fade_anchors=frozenset(), arrays=None):
                     scroll_state.guard_cells):
                 key = guard_keys[guard_index]
                 palette_line = int(guard_assign[guard_index])
-                if (key == plane_committed[physical_cell]
+                # Plane history outlives the allocator's display references.
+                # Even an identical pattern needs a fresh name on re-entry:
+                # its old slot may already belong to another pattern.
+                if (alloc.cur_slot[physical_cell] >= 0
+                        and key == plane_committed[physical_cell]
                         and palette_line == int(plane_pal[physical_cell])):
                     continue
                 resident = alloc.is_resident(key) or key in loaded_keys
