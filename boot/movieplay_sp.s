@@ -1510,19 +1510,20 @@ drain1:
 	move.l	a0, dr_dest
 	lea	bios_packet, a5
 1:
+	/* CDC_STAT, CDC_READ and CDC_TRN all return carry clear for success and
+	   carry set for "nothing there" or "failed". Each successful CDC_READ takes
+	   one sector off the BIOS queue, so never repeat it: with two sectors
+	   queued the first would be dropped and read again from the disc. */
 	BIOSCALL BIOS_CDC_STAT
 	bcs	1b
-2:
 	BIOSCALL BIOS_CDC_READ
-	bcc	2b
-	move.w	#20000, d6			/* TRN有限リトライ(固着防止)。重フレームのバス競合で
-						   2000では尽きてセクタ滑り→desyncしていた。転送は本来数回で
-						   成功するので、上限を大きくしても正常時のコストは増えない。 */
+	bcs	1b
+	move.w	#3, d6				/* attempts; each failure waits out the BIOS timeout (about 3.6 ms) */
 3:
 	movea.l	dr_dest, a0			/* CDC_TRN直前に宛先を再ロード */
 	lea	12(a5), a1
 	BIOSCALL BIOS_CDC_TRN
-	bcs	4f
+	bcc	4f
 	subq.w	#1, d6
 	bne	3b
 .ifdef DEBUG_SUB_POLL_GAP
@@ -3252,20 +3253,20 @@ read_cd:
 	move.l	d0, (a5)
 	move.l	d1, 4(a5)
 	move.l	a0, 8(a5)
+start_read:
 	movea.l	a5, a0
 	BIOSCALL BIOS_CDC_STOP
 	BIOSCALL BIOS_ROM_READN
 wait_stat:
+	/* Carry set = nothing there or failed; see drain1. */
 	BIOSCALL BIOS_CDC_STAT
 	bcs.s	wait_stat
-wait_read:
 	BIOSCALL BIOS_CDC_READ
-	bcc.s	wait_read
-wait_transfer:
+	bcs.s	wait_stat
 	movea.l	8(a5), a0
 	lea	12(a5), a1
 	BIOSCALL BIOS_CDC_TRN
-	bcc.s	wait_transfer
+	bcs.s	start_read			/* this sector is lost: read on from it (the packet follows the read) */
 	BIOSCALL BIOS_CDC_ACK
 	addq.l	#1, (a5)
 	addi.l	#0x0800, 8(a5)
