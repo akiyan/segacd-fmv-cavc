@@ -533,11 +533,19 @@
    after the final frame with Word RAM back in 2M mode and owned by Main,
    d0.w = 0 (or 0xBAD1 for a header signature mismatch), d1.w = slips and
    d2.w = control desynchronizations. The interrupt mask and gate-array
-   interrupt enables are restored; d3-d7/a0-a6 are preserved. */
+   interrupt enables are restored; d3-d7/a0-a6 are preserved.
+   Built with INGAME_HOST_PCM, the header says so in bit 0 of its word at +6
+   and a word follows the four longs: the RF5C164 ON/OFF register (0 = on)
+   the host's own channels need during the call and after it, in its low
+   byte. */
 ingame_header:
 	.ascii	"CAVS"
 	.word	1				/* interface version */
+.ifdef INGAME_HOST_PCM
+	.word	1				/* bit 0: the host's PCM channels play on */
+.else
 	.word	0
+.endif
 	.long	ingame_header			/* link base = required load address */
 	.long	sp_end-ingame_header		/* image bytes */
 	.long	ingame_entry
@@ -550,6 +558,13 @@ ingame_entry:
 	move.l	(a0)+, header_total
 	move.l	(a0)+, body_lba
 	move.l	(a0)+, body_total
+.ifdef INGAME_HOST_PCM
+	move.w	(a0)+, d0
+	ori.b	#(~PCM_ON_MASK)&0xFF, d0	/* the movie's own are off */
+	move.b	d0, host_pcm_off
+	andi.b	#PCM_ON_MASK, d0
+	move.b	d0, host_pcm_on
+.endif
 	/* BIOS sector service is interrupt driven, exactly as in do_stream. */
 	ori.b	#0x3C, (SUB_GA_BASE+0x33).l
 	move.w	#0x2000, sr
@@ -674,7 +689,11 @@ stream_start:
 	clr.w	(O_PRGPEAK).l
 	clr.w	(O_READAHEAD).l
 .endif
+.ifdef INGAME_HOST_PCM
+	move.b	host_pcm_off, (PCM_ONOFF).l
+.else
 	move.b	#0xFF, (PCM_ONOFF).l		/* extension initializes the channel after HEADER load */
+.endif
 	clr.w	(pcm_running).w
 .ifdef INCLUDE_AUDIO_FD_DITHER
 	clr.w	(audio_fd_phase).w
@@ -1421,7 +1440,11 @@ movie_end:
 	tst.w	(COMCMD0).l
 	bne	2b
 	move.w	#0, (COMSTAT0).l
+.ifdef INGAME_HOST_PCM
+	move.b	host_pcm_off, (PCM_ONOFF).l
+.else
 	move.b	#0xFF, (PCM_ONOFF).l		/* 全chオフ(静音) */
+.endif
 .ifdef MULTIPART
 	/* The PRG return stub survives replacement of both player images. */
 	jmp	0x0000D680.l
@@ -3011,12 +3034,19 @@ ingame_adpcm_install:
 /* Prepare PCM channel 0 and its 32 KiB wave ring (d0 = frequency delta).
    The in-game movie touches only channel 0 (pcm_layers adds the others of a
    PCM_GAIN above 255), wave RAM 0x0000..0x8000 and the ON/OFF register; the
-   standalone extension clears all 64 KiB and parks every channel. */
+   standalone extension clears all 64 KiB and parks every channel. With
+   INGAME_HOST_PCM the host's channels keep playing: 0x8000 takes the end
+   marker of the movie's ring, so a host's loop there starts above it. */
 ingame_pcm_init:
 	movem.l	d1-d3/a0, -(sp)
 	move.w	d0, d3
+.ifdef INGAME_HOST_PCM
+	move.b	host_pcm_off, (PCM_ONOFF).l
+	PCM_REG_WAIT d1
+.else
 	move.b	#0xFF, (PCM_ONOFF).l
 	PCM_REG_WAIT d1
+.endif
 	moveq	#0, d2
 1:
 	move.w	d2, d0
@@ -3350,13 +3380,23 @@ pcm_on:
 	   accesses and the IC is sounding, so the PCM manual's 384-cycle minimum
 	   access period applies between them (dbra taken is 10 cycles). */
 	movem.l	d0, -(sp)
+.ifdef INGAME_HOST_PCM
+	move.b	host_pcm_off, (PCM_ONOFF).l
+	PCM_REG_WAIT d0
+.else
 	move.b	#0xFF, (PCM_ONOFF).l
 	PCM_REG_WAIT d0
+.endif
 .if PCM_LAYERS > 1
 	bsr	pcm_layers
 .endif
+.ifdef INGAME_HOST_PCM
+	move.b	host_pcm_on, (PCM_ONOFF).l	/* in one write too */
+	PCM_REG_WAIT d0
+.else
 	move.b	#PCM_ON_MASK, (PCM_ONOFF).l	/* every layer in one write: in step */
 	PCM_REG_WAIT d0
+.endif
 	movem.l	(sp)+, d0
 	rts
 
@@ -3866,6 +3906,12 @@ ingame_host_sr:
 ingame_host_ien:
 	.byte	0				/* host gate-array interrupt enables */
 	.byte	0
+.ifdef INGAME_HOST_PCM
+host_pcm_off:
+	.byte	0xFF				/* ON/OFF register: the host's channels, the movie's off */
+host_pcm_on:
+	.byte	PCM_ON_MASK			/* and the movie's on */
+.endif
 .endif
 desync_count:
 	.word	0				/* control同期マーカー不一致の累積(診断) */

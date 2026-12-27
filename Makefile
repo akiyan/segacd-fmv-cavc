@@ -464,6 +464,10 @@ INGAME_HOST_FLAGS := $(if $(filter-out 0,$(INGAME_HOST_LOAD)),--defsym HOST_LOAD
 # take it are always assembled again.
 PCM_GAIN ?= 255
 PCM_GAIN_FLAG := $(if $(filter-out 255,$(PCM_GAIN)),--defsym PCM_GAIN=$(PCM_GAIN))
+# In-game Sub module: 1 leaves the PCM channels the host names playing during
+# the movie (PLAYER.md, In-game player).
+INGAME_HOST_PCM ?= 0
+INGAME_HOST_PCM_FLAG := $(if $(filter 1,$(INGAME_HOST_PCM)),--defsym INGAME_HOST_PCM=1)
 INGAME_MAIN_FLAGS := $(if $(filter 1,$(INGAME_PROFILE)),--defsym IDLE_PROFILE=1 $(if $(filter-out 0,$(INGAME_SUBBUS_LOAD)),--defsym SUBBUS_LOAD=$(INGAME_SUBBUS_LOAD)))
 INGAME_BUILD_DIR := $(MOVIEPLAY_TMP_DIR)/ingame$(INGAME_VARIANT)
 INGAME_HOST_TABLE := $(if $(INGAME_HOST_LOAD_TRACE),$(INGAME_BUILD_DIR)/host_load.bin)
@@ -492,7 +496,7 @@ $(INGAME_BUILD_DIR)/movieplay_sp_ingame.s: $(BOOT_DIR)/movieplay_sp.s | moviepla
 
 $(INGAME_SUB): $(INGAME_BUILD_DIR)/movieplay_sp_ingame.s $(INGAME_CONSTANTS) $(BOOT_DIR)/sub_boot.inc $(CFG_DIR)/ingame_sp.ld harness/pcm_write_pacing/check_pacing.py movieplay-force
 	$(PYTHON) harness/pcm_write_pacing/check_pacing.py
-	$(AS) $(ASFLAGS) $(if $(filter 1,$(DEBUG)),--defsym DEBUG=1) $(if $(filter 1,$(INGAME_GAP_DIAG)),--defsym INGAME_GAP_DIAG=1) $(PCM_GAIN_FLAG) --defsym INGAME=1 --defsym PLAYER_SPECIALIZED=1 -I$(INGAME_BUILD_DIR) -I$(BOOT_DIR) $< -o $(INGAME_BUILD_DIR)/movieplay_sp_ingame.o
+	$(AS) $(ASFLAGS) $(if $(filter 1,$(DEBUG)),--defsym DEBUG=1) $(if $(filter 1,$(INGAME_GAP_DIAG)),--defsym INGAME_GAP_DIAG=1) $(PCM_GAIN_FLAG) $(INGAME_HOST_PCM_FLAG) --defsym INGAME=1 --defsym PLAYER_SPECIALIZED=1 -I$(INGAME_BUILD_DIR) -I$(BOOT_DIR) $< -o $(INGAME_BUILD_DIR)/movieplay_sp_ingame.o
 	$(LD) -nostdlib -T $(CFG_DIR)/ingame_sp.ld -o $(INGAME_BUILD_DIR)/movieplay_sp_ingame.elf $(INGAME_BUILD_DIR)/movieplay_sp_ingame.o
 	$(OBJCOPY) -O binary $(INGAME_BUILD_DIR)/movieplay_sp_ingame.elf $@
 
