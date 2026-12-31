@@ -37,6 +37,7 @@
 .equ LOADER_SP_SECTORS,    4
 .equ STAT_LOADER_IP_READY, 0x8006
 
+.include "sub_boot.inc"
 .include "multipart_cd_sector.inc"
 
 .macro BIOSCALL code
@@ -73,9 +74,8 @@ sp_init:
 .global sp_main
 sp_main:
 	movea.l	#SP_STACK, sp
-	ori.b	#0x04, (SUB_GA_BASE+0x37).l
-	ori.b	#0x3C, (SUB_GA_BASE+0x33).l
-	move.w	#0x2000, sr
+	enable_cd_interrupts
+	/* Initialize once for the dispatcher and all subsequent parts. */
 	lea	drv_init_tracklist, a0
 	BIOSCALL BIOS_DRV_INIT
 1:
@@ -201,29 +201,20 @@ multipart_return_image:
 	moveq	#LOADER_IP_SECTORS, d1
 	lea	(SUB_BANK_1M+LOADER_IMAGE_OFF).l, a0
 	bsr.w	mr_read_cd
-	bchg	#0, (MEMMODE+1).l		/* loader image becomes Main-visible */
-	bsr.w	mr_settle
+	jsr	(MULTIPART_WORD_SWAP_STUB).w	/* loader image becomes Main-visible */
 	move.w	#STAT_LOADER_IP_READY, (COMSTAT0).l
 2:
 	tst.w	(COMCMD1).l			/* Main drops the request when its
 						   LOADERIP copy is complete */
 	bne.s	2b
-	bchg	#0, (MEMMODE+1).l		/* Sub owns the bank again */
-	bsr.w	mr_settle
+	jsr	(MULTIPART_WORD_SWAP_STUB).w	/* Sub owns the bank again */
 	move.l	(MULTIPART_LOADER_INFO).w, d0		/* saved LOADERSP extent */
 	moveq	#LOADER_SP_SECTORS, d1
 	lea	(SUB_BANK_1M+LOADER_SP_WORD_OFF).l, a0
 	bsr.w	mr_read_cd
-	bchg	#0, (MEMMODE+1).l
-	bsr.w	mr_settle
+	jsr	(MULTIPART_WORD_SWAP_STUB).w
 	bsr.w	mr_read_cd			/* same packet: second bank copy */
 	jmp	(LOADER_SP_WORD_ENTRY).l
-
-mr_settle:
-1:
-	btst	#1, (MEMMODE+1).l
-	bne.s	1b
-	rts
 
 mr_read_cd:
 	movem.l	d0-d7/a0-a6, -(sp)
@@ -233,6 +224,8 @@ mr_read_cd:
 	move.l	a0, 8(a5)
 	movea.l	a5, a0
 	BIOSCALL BIOS_CDC_STOP
+	MULTIPART_WAIT_AFTER_STOP
+	movea.l	a5, a0
 	BIOSCALL BIOS_ROM_READN
 	move.w	#75, 16(a5)
 mr_stat:

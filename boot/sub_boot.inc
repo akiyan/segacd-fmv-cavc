@@ -11,3 +11,11 @@
 	bne.s	1b
 2:
 .endm
+
+/* Sub: the BIOS services the drive and queues CDC sectors by interrupt,
+   including while the player is waiting for Main to finish startup. */
+.macro enable_cd_interrupts
+	ori.b	#0x04, (SUB_GA_BASE+0x37).l	/* HOCK: CDD communication */
+	ori.b	#0x3C, (SUB_GA_BASE+0x33).l	/* IEN: INT2-5 */
+	move.w	#0x2000, sr
+.endm

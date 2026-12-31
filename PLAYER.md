@@ -440,18 +440,26 @@ The ordinary movie map and the PrgBuf/APPLY capacities remain unchanged.
 | Each Word RAM bank, offset `0x05000..0x09FFF` | Selected Main module staging |
 | Each Word RAM bank, offset `0x1E000..0x1FFFF` | Transient 8 KiB Sub dispatcher, executing at `0xDE000` |
 
-The BIOS starts a small resident Sub bootstrap at `0x6000`. It installs the
-permanent stubs, places the Sub dispatcher in both physical Word RAM banks,
-and redirects BIOS interrupt/user callbacks before overwriting the bootstrap.
+The BIOS starts a small resident Sub bootstrap at `0x6000`. Only this bootstrap
+calls `DRV_INIT`; the dispatcher and each part reuse the initialized drive.
+It installs the permanent stubs, places the Sub dispatcher in both physical
+Word RAM banks, and redirects BIOS interrupt/user callbacks before the selected
+player overwrites it.
 Bank swaps execute from PRG RAM. The selected Main image becomes Main-visible
 only after the swap; Main acknowledges after copying its last word. The Sub
 module is copied by exact byte length into the 5 KiB resident SP slot, so the
 sector-rounded ISO read cannot overwrite ADP-IDX.
 
+Each part's Sub module re-enables CDD communication and interrupts immediately
+after `sp_init`, before waiting for `CMD_STREAM`. This lets the BIOS service
+the drive while Main clears VRAM and prepares the display.
+
 After both modules start, ordinary movie boot owns Word RAM and replaces the
 transient loader images with WordBuf/output data. At EOF Sub stops PCM and
 enters its persistent return routine. Main requests the dispatcher and executes
-its copy from the reserved stub. The loader is reloaded before choosing the
+its copy from the reserved stub. Like the dispatcher, the return routine waits
+about 100 ms between `CDC_STOP` and `ROM_READN` when starting each file read.
+The loader is reloaded before choosing the
 next part; the last wraps to part 1. Every movie resets its own BSS and restores
 its own palette and pattern state. There is a loading pause, no menu, and no
 15-second single-movie tail. Frame -1 remains untimed; frame 0 is displayed
@@ -469,8 +477,9 @@ with a `multipart_player.inc` in the module build directory that defines
 much the restore stub copies; 0x5000, the multipart loader's image, when not
 defined), and does the multipart loader's part itself:
 
-- Sub: write the HEADER and BODY extents (LBA, sectors, each a long) at
-  `0x07F30`, point the BIOS INT2 and user calls (`0x5F36`, `0x5F3C`) at a
+- Sub: ensure the drive is already initialized. Write the HEADER and BODY extents
+  (LBA, sectors, each a long) at `0x07F30`, point the BIOS INT2 and user calls
+  (`0x5F36`, `0x5F3C`) at a
   permanent `rts` at `0x07F64`, install a return routine at `0x0D680` (at most
   384 bytes), copy the Sub module to `0x6000` by its exact length, set COMSTAT0
   to `0x8007` and jump to `multipart_player_entry`.
@@ -1409,16 +1418,24 @@ Cadence-final VBlank中に、gridのcentered top-left cellからfinal cellまで
 | 各Word RAM bank、offset `0x05000..0x09FFF` | 選択したMain moduleのstaging |
 | 各Word RAM bank、offset `0x1E000..0x1FFFF` | 一時的な8 KiB Sub dispatcher。`0xDE000`で実行 |
 
-BIOSは`0x6000`の小さなresident Sub bootstrapを起動します。bootstrapは永続stubを
-設置し、両方の物理Word RAM bankにSub dispatcherを置き、自身を上書きする前に
-BIOS interrupt/user callbackを付け替えます。bank swapはPRG RAMから実行します。
+BIOSは`0x6000`の小さなresident Sub bootstrapを起動します。`DRV_INIT`を呼ぶのは
+このbootstrapだけで、dispatcherと各partは初期化済みのドライブを引き継ぎます。
+bootstrapは永続stubを設置し、両方の物理Word RAM bankにSub dispatcherを置き、選択した
+playerがbootstrapを上書きする前にBIOS interrupt/user callbackを付け替えます。
+bank swapはPRG RAMから実行します。
 swap後にMainから選択したMain imageが見えるようになり、Mainは最後のwordを
 コピーしてから応答します。Sub moduleは正確なbyte長で5 KiBのresident SP slotへ
 コピーするため、sector単位のISO readがADP-IDXを上書きすることはありません。
 
+各partのSub moduleは`sp_init`の直後、`CMD_STREAM`を待つ前にCDD通信と割り込みを
+再び有効にします。MainがVRAMをクリアして表示を準備するあいだも、BIOSはドライブの
+処理を続けられます。
+
 両moduleの開始後は、通常のmovie bootがWord RAMを所有し、一時loader imageを
 WordBuf/output dataで置き換えます。EOFでSubはPCMを止め、永続return routineへ
 進みます。Mainはdispatcherを要求し、予約したstubからコピーを実行します。
+return routineもdispatcherと同様に、各ファイルの読み込みを始める際に`CDC_STOP`から
+`ROM_READN`まで約100 ms待ちます。
 loaderを読み直してから次のpartを選び、最後からpart 1へ戻ります。各動画は自身のBSSを
 初期化し、自身のpaletteとpattern stateを復元します。読み込み待ちはありますが、
 メニューと単一動画の15秒tailはありません。各partでframe -1はuntimedとし、frame 0を
@@ -1434,7 +1451,8 @@ directoryの`multipart_player.inc`で`MULTIPART_RETURN_ENTRY`（hostの入口）
 `MULTIPART_RETURN_BYTES`（restore stubが写す量。未定義ならmultipart loaderのimageの0x5000）を
 定義して作り、multipart loaderの役を自分で行います。
 
-- Sub：HEADERとBODYのextent（LBA、sector数、各long）を`0x07F30`に書き、BIOSのINT2とuser call
+- Sub：ドライブは初期化済みの状態で渡します。HEADERとBODYのextent（LBA、sector数、各long）を
+  `0x07F30`に書き、BIOSのINT2とuser call
   （`0x5F36`、`0x5F3C`）を`0x07F64`の常駐`rts`に向け、return routineを`0x0D680`（384 byte以内）に
   置き、Sub moduleを正確な長さで`0x6000`へ写し、COMSTAT0を`0x8007`にして
   `multipart_player_entry`へ飛びます。
