@@ -50,10 +50,12 @@ single-movie regression checks. Maximum part-table sizing can be checked by
 assembling `multipart_build.main_include`/`sub_include` with 64 entries and
 checking the linked Main/Word loader sizes. It needs no maximum-length encode.
 
-With the pinned Linux/x86-64 BlastEm build, a two-part packed fixture reaches
-the Sub bootstrap in both BIOS regions and crashes during Sub CPU translation
-of the loader in 1M Word RAM at `0x0DE45C`. The Japan fixture also reproduces
-the crash with the previous Main boot code.
+Use the [pinned BlastEm build](../../README.md#blastem-playback-and-recording)
+(`7cf8539`) for multipart discs. On x86-64, `8a2cd78` can crash while the
+JIT translates the Sub CPU loader in 1M Word RAM. The fixed build rounds each
+memory region the same way when allocating and indexing JIT metadata.
+The [fork's qualification record](https://github.com/akiyan/blastem-ops/blob/main/releases/2026-11-23-vdp-dma-multipart.md)
+reports two loops of a two-part fixture with both Japanese and US BIOSes.
 
 ## Requested recording and publication
 

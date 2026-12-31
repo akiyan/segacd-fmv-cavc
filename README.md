@@ -326,15 +326,21 @@ test -f original/us_scd1_9210.bin
 
 ### BlastEm playback and recording
 
-Install the qualified SDL build of the `akiyan/blastem` fork. The executable
-and its runtime data stay together in `vendor/blastem/`.
+Install or update the SDL build of the `akiyan/blastem` fork. This revision
+fixes an x86 JIT crash when the multipart loader runs in 1M Word RAM.
+Keep the executable and its runtime data together in `vendor/blastem/`.
 
 ```sh
 sudo apt install build-essential git pkg-config python3 libsdl2-dev libglew-dev libgl-dev
-git clone --depth 1 --branch akiyan-2026-11-23-8a2cd78 \
-  https://github.com/akiyan/blastem.git vendor/blastem
-test "$(git -C vendor/blastem rev-parse HEAD)" = 8a2cd7803cd43aa135456251b84736b756706014
-make -C vendor/blastem -j4 DEBUG=1 blastem
+tag=akiyan-2026-11-23-7cf8539
+if [ -e vendor/blastem/.git ]; then
+  git -C vendor/blastem fetch --depth 1 origin tag "$tag" &&
+    git -C vendor/blastem switch --detach "$tag"
+else
+  git clone --depth 1 --branch "$tag" https://github.com/akiyan/blastem.git vendor/blastem
+fi &&
+test "$(git -C vendor/blastem rev-parse HEAD)" = 7cf8539472285567a6c615bbad827b45470ff109 &&
+  make -C vendor/blastem -j4 DEBUG=1 blastem
 ```
 
 Set `BLASTEM` to use another build of this fork. Each run has its own BIOS
@@ -868,15 +874,21 @@ test -f original/us_scd1_9210.bin
 
 ### BlastEmでの再生と録画
 
-検証済みの `akiyan/blastem` フォークのSDL版を導入します。実行ファイルと実行時の
-データは `vendor/blastem/` にまとめて置きます。
+`akiyan/blastem` フォークのSDL版を導入または更新します。この版では、マルチパートの
+ローダーが1M Word RAMで動くときにx86のJITがクラッシュする問題が修正されています。
+実行ファイルと実行時のデータは `vendor/blastem/` にまとめて置きます。
 
 ```sh
 sudo apt install build-essential git pkg-config python3 libsdl2-dev libglew-dev libgl-dev
-git clone --depth 1 --branch akiyan-2026-11-23-8a2cd78 \
-  https://github.com/akiyan/blastem.git vendor/blastem
-test "$(git -C vendor/blastem rev-parse HEAD)" = 8a2cd7803cd43aa135456251b84736b756706014
-make -C vendor/blastem -j4 DEBUG=1 blastem
+tag=akiyan-2026-11-23-7cf8539
+if [ -e vendor/blastem/.git ]; then
+  git -C vendor/blastem fetch --depth 1 origin tag "$tag" &&
+    git -C vendor/blastem switch --detach "$tag"
+else
+  git clone --depth 1 --branch "$tag" https://github.com/akiyan/blastem.git vendor/blastem
+fi &&
+test "$(git -C vendor/blastem rev-parse HEAD)" = 7cf8539472285567a6c615bbad827b45470ff109 &&
+  make -C vendor/blastem -j4 DEBUG=1 blastem
 ```
 
 このフォークの別のビルドを使う場合は `BLASTEM` で指定します。BIOS設定と
