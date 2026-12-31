@@ -1,3 +1,16 @@
+/* Untimed file boundaries only: give the drive 100 ms after CDC_STOP.
+ * The Sub gate-array stopwatch wraps at 12 bits (30.72 us/tick).
+ * Keep the loop local so the EOF return image can run from PRG RAM. */
+.macro MULTIPART_WAIT_AFTER_STOP
+	move.w	(0xFFFF800C).w, d2
+.Lstop_wait\@:
+	move.w	(0xFFFF800C).w, d3
+	sub.w	d2, d3
+	andi.w	#0x0FFF, d3
+	cmpi.w	#3256, d3
+	blo.s	.Lstop_wait\@
+.endm
+
 /* Finite loader reads can receive a buffered sector from the preceding read.
  * CDC_TRN writes its BCD MSF header at packet+12. ACK every sector, but advance
  * the destination only when its absolute LBA matches packet+0. A bounded

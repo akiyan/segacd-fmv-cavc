@@ -8,9 +8,6 @@
  */
 
 .equ CDBIOS,       0x00005F22
-.equ CDB_STAT,     0x00005E80
-.equ BIOS_DRV_INIT,0x0010
-.equ BIOS_CDB_STAT,0x0081
 .equ BIOS_CDC_STOP,0x0089
 .equ BIOS_CDC_STAT,0x008A
 .equ BIOS_CDC_READ,0x008B
@@ -30,7 +27,7 @@
 .equ SP_STACK,     0x0007FF00
 
 .include "multipart_sp.inc"
-
+.include "sub_boot.inc"
 .include "multipart_cd_sector.inc"
 
 .macro BIOSCALL code
@@ -78,15 +75,8 @@ sp_init:
 .global sp_main
 sp_main:
 	movea.l	#SP_STACK, sp
-	ori.b	#0x04, (SUB_GA_BASE+0x37).l	/* HOCK: enable CDD communication */
-	ori.b	#0x3C, (SUB_GA_BASE+0x33).l	/* IEN: enable CDC/drive interrupts */
-	move.w	#0x2000, sr
-	lea	drv_init_tracklist, a0
-	BIOSCALL BIOS_DRV_INIT
-1:
-	BIOSCALL BIOS_CDB_STAT
-	andi.b	#0xF0, (CDB_STAT).w
-	bne.s	1b
+	/* Both the first launch and EOF return inherit the bootstrap's drive. */
+	enable_cd_interrupts
 	bsr	init_iso9660
 	lea	loader_sp_file, a0
 	bsr	find_file
@@ -236,15 +226,7 @@ read_cd:
 	move.l	a0, 8(a5)
 	movea.l	a5, a0
 	BIOSCALL BIOS_CDC_STOP
-	/* Movie selection has no running PCM or timed BODY read. Give a
-	 * physical drive 100 ms after STOP before requesting another extent. */
-	move.w	(0xFFFF800C).w, d2
-1:
-	move.w	(0xFFFF800C).w, d3
-	sub.w	d2, d3
-	andi.w	#0x0FFF, d3
-	cmpi.w	#3256, d3
-	blo.s	1b
+	MULTIPART_WAIT_AFTER_STOP
 	movea.l	a5, a0
 	BIOSCALL BIOS_ROM_READN
 	move.w	#75, 16(a5)
@@ -271,10 +253,7 @@ read_transfer:
 	.include "multipart_iso.inc"
 
 	.align	2
-drv_init_tracklist:
-	.byte	1, 0xFF
-
-	bios_packet:
+bios_packet:
 	.long	0,0,0,0,0
 selected_lba:
 	.long	0

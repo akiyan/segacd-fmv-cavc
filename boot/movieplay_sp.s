@@ -56,6 +56,7 @@
 .endif
 .ifdef MULTIPART
 	.include "multipart_player.inc"
+	.include "multipart_cd_sector.inc"
 .endif
 
 /* The packed cold-run parser is used by every unified pattern-supply stream
@@ -613,7 +614,9 @@ sp_init:
 .global multipart_player_entry
 multipart_player_entry:
 	bsr.s	sp_init
-	bra.w	sp_main
+	/* sp_init masks interrupts. Keep the bootstrap's drive service running
+	   while Main clears VRAM and prepares to send CMD_STREAM. */
+	enable_cd_interrupts
 .endif
 
 .global sp_main
@@ -640,28 +643,23 @@ command_loop:
 do_stream:
 	movea.l	#SP_STACK, sp
 	move.w	#CMD_STREAM, (COMSTAT0).l
-	/* BIOSのCDCセクタ管理は割り込み駆動。IENを立てsrを下げないと、連続読みで
-	   ポーリングの隙間にセクタが化け/欠ける(実証: XOR不一致)。元プレイヤと同じ設定。 */
-	ori.b	#0x04, (SUB_GA_BASE+0x37).l	/* HOCK: enable CDD communication */
-	ori.b	#0x3C, (SUB_GA_BASE+0x33).l	/* IEN: enable INT2-5 (timer/CDD/CDC) */
-	move.w	#0x2000, sr			/* enable ints BEFORE the BIOS calls */
-.ifndef MULTIPART
-	andi.b	#0xFA, (MEMMODE+1).l
-.endif
-	lea	drv_init_tracklist, a0
-	BIOSCALL BIOS_DRV_INIT
-1:
-	BIOSCALL BIOS_CDB_STAT
-	andi.b	#0xF0, (CDB_STAT).w
-	bne	1b
 .ifdef MULTIPART
-	/* Qualified SP-GAP: saved HEADER/BODY extents, after BIOS init. */
+	/* The loader supplies an initialized drive and both extents in SP-GAP.
+	   Reissuing DRV_INIT here can leave a physical drive busy indefinitely. */
 	lea	0x00007F30.w, a0
 	move.l	(a0)+, (header_lba).w
 	move.l	(a0)+, (header_total).w
 	move.l	(a0)+, (body_lba).w
 	move.l	(a0)+, (body_total).w
 .else
+	enable_cd_interrupts
+	andi.b	#0xFA, (MEMMODE+1).l
+	lea	drv_init_tracklist, a0
+	BIOSCALL BIOS_DRV_INIT
+1:
+	BIOSCALL BIOS_CDB_STAT
+	andi.b	#0xF0, (CDB_STAT).w
+	bne	1b
 	bsr	init_iso9660
 	lea	file_header, a0
 	bsr	find_file		/* d0=LBA, d1=sector count */
@@ -1497,15 +1495,7 @@ issue_file_readn:
 	movea.l	a5, a0
 	BIOSCALL BIOS_CDC_STOP
 .ifdef MULTIPART
-	/* Let STOP retire the preceding CDC request before READN re-arms it.
-	   This finite-file boundary is outside timed delivery, with PCM stopped. */
-	move.w	(GA_STOPWATCH_ABS_W).w, d2
-1:
-	move.w	(GA_STOPWATCH_ABS_W).w, d3
-	sub.w	d2, d3
-	andi.w	#0x0FFF, d3
-	cmpi.w	#3256, d3
-	blo.s	1b
+	MULTIPART_WAIT_AFTER_STOP
 .endif
 	movea.l	a5, a0
 	BIOSCALL BIOS_ROM_READN
@@ -3731,9 +3721,9 @@ sp_int2:
 sp_user:
 	rts
 
+.ifndef MULTIPART
 drv_init_tracklist:
 	.byte	1, 0xFF
-.ifndef MULTIPART
 file_header:
 	.asciz	"HEADER.DAT"
 file_body:
